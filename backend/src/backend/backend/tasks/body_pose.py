@@ -1,6 +1,6 @@
 from django.conf import settings
 
-from data import DataManager
+from tibava_data import DataManager
 from backend.models import PluginRunResult
 from backend.plugin_manager import PluginManager
 from backend.utils.analyser_client import TaskAnalyserClient

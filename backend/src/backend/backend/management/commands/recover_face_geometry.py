@@ -5,7 +5,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from data import DataManager
+from tibava_data import DataManager
 from backend.models import PluginRun, PluginRunResult
 from backend.utils.analyser_client import TaskAnalyserClient
 
@@ -22,7 +22,9 @@ class Command(BaseCommand):
         run = PluginRun.objects.filter(id=run_id, type="face_clustering", status=PluginRun.STATUS_DONE).first()
         if run is None:
             raise CommandError("Choose a completed face clustering run.")
-        if run.results.filter(type__in=[PluginRunResult.TYPE_BBOXES, PluginRunResult.TYPE_KEYPOINTS]).exists():
+        geometry_types = [PluginRunResult.TYPE_BBOXES, PluginRunResult.TYPE_KEYPOINTS,
+                          PluginRunResult.TYPE_BBOXES_UPSTREAM, PluginRunResult.TYPE_KPSS]
+        if run.results.filter(type__in=geometry_types).exists():
             raise CommandError("This run already has geometry; it will not be overwritten.")
         embeddings = run.results.filter(type=PluginRunResult.TYPE_IMAGE_EMBEDDINGS).first()
         if embeddings is None:
@@ -48,7 +50,7 @@ class Command(BaseCommand):
             recovered.append((identifier.hex, kind, attribute))
         with transaction.atomic():
             run = PluginRun.objects.select_for_update().get(id=run.id)
-            if run.results.filter(type__in=[PluginRunResult.TYPE_BBOXES, PluginRunResult.TYPE_KEYPOINTS]).exists():
+            if run.results.filter(type__in=geometry_types).exists():
                 raise CommandError("Geometry was already attached by another operation.")
             for identifier, kind, name in recovered:
                 PluginRunResult.objects.create(plugin_run=run, data_id=identifier, type=kind, name=name)

@@ -1,7 +1,7 @@
 """Persistent spatial records: normalized decoded-frame xywh, time in seconds."""
 
 from django.conf import settings
-from data import Annotation, DataManager
+from tibava_data import Annotation, DataManager
 from backend.models import PluginRunResult
 
 

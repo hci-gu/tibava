@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from data import Annotation, AnnotationData, VideoData
+from tibava_data import Annotation, AnnotationData, VideoData
 from inference_ray.plugin import AnalyserPlugin, AnalyserPluginManager
-from utils import VideoDecoder
+from tibava_utils import VideoDecoder
 
 
 @AnalyserPluginManager.export("body_pose")

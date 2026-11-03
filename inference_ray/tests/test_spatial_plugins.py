@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from data import BboxData, DataManager, Shot
+from tibava_data import BboxData, DataManager, Shot
 from inference_ray.plugins.face_tracking import FaceTracker
 from inference_ray.plugins.body_pose import BodyPose
 

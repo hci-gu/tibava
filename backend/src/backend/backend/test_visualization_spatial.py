@@ -3,7 +3,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
+import uuid
 
 import numpy as np
 from PIL import Image
@@ -12,15 +13,16 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from data import Annotation, BboxData, DataManager, ImageEmbedding, KpsData, StringData
+from tibava_data import Annotation, BboxData, DataManager, ImageEmbedding, KpsData, StringData
 from backend.models import ClusterItem, ClusterTimelineItem, PluginRun, PluginRunResult, Timeline, TimelineSegment, Video
 from backend.utils.spatial_results import save_spatial_result
 from backend.utils.visualization_export import available_sources, build_snapshot, validate_configuration
 from backend.utils.visualization_compositor import OverlayScene, display_box
 from backend.utils.visualization_spatial import link_speaker_clusters
 from backend.utils.visualization_render import render_video, RenderCancelled
-from utils.spatial_tracking import assign_tracks
+from tibava_utils.spatial_tracking import assign_tracks
 from backend.tasks.ocr import OCRTask
+from backend.tasks.face_clustering import FaceClustering
 
 
 class SpatialSnapshotTests(TestCase):
@@ -91,6 +93,48 @@ class SpatialSnapshotTests(TestCase):
         self.assertTrue(snapshot["layers"][0]["cards"][0]["thumbnail"])
         path.unlink()
         self.assertTrue(snapshot["layers"][0]["cards"][0]["thumbnail"])
+
+    def test_upstream_geometry_codes_remain_readable_after_merge(self):
+        self.geometry()
+        self.run.results.filter(type=PluginRunResult.TYPE_BBOXES).update(type=PluginRunResult.TYPE_BBOXES_UPSTREAM)
+        self.run.results.filter(type=PluginRunResult.TYPE_KEYPOINTS).update(type=PluginRunResult.TYPE_KPSS)
+        source = available_sources(self.video)[0]
+        self.assertIn("face_boxes", source["modes"])
+        self.assertTrue(source["landmarks_available"])
+        snapshot = self.snapshot("face_boxes", show_landmarks=True)
+        record = snapshot["layers"][0]["records"][0]
+        self.assertEqual(record["label"], "Edited person")
+        self.assertEqual(record["keypoints"], [[0.15, 0.3, 1], [0.25, 0.3, 1]])
+
+    def test_face_clustering_saves_each_geometry_result_once(self):
+        task = FaceClustering()
+        task.upload_video = Mock(return_value="video")
+        data = {}
+        for name in ("images", "faces", "bboxes", "kpss", "features", "clusters"):
+            value = MagicMock()
+            value.id = uuid.uuid4().hex
+            value.__enter__.return_value = value
+            data[name] = value
+        data["features"].embeddings = []
+        data["clusters"].clusters = []
+        face_ids = {name: data[name].id for name in ("images", "faces", "bboxes", "kpss")}
+        task.run_analyser = Mock(side_effect=[
+            (face_ids, {}), (face_ids, data),
+            ({"features": data["features"].id}, data),
+            ({"cluster_data": data["clusters"].id}, {}), ({}, data),
+        ])
+        run = PluginRun.objects.create(video=self.video, type="face_clustering")
+        with patch("backend.tasks.face_clustering.DataManager", return_value=self.manager), patch(
+            "backend.tasks.face_clustering.TaskAnalyserClient"
+        ), patch("backend.tasks.face_clustering.create_cluster_scalar_timelines", return_value={
+            "plugin_run_results": [], "timelines": {},
+        }):
+            result = task({"clustering_method": "DBScan"}, video=self.video, user=self.user, plugin_run=run)
+        for name, kind in (("bboxes", PluginRunResult.TYPE_BBOXES), ("kpss", PluginRunResult.TYPE_KEYPOINTS)):
+            saved = run.results.get(name=name)
+            self.assertEqual(saved.type, kind)
+            self.assertEqual(saved.data_id, data[name].id)
+            self.assertEqual(result["plugin_run_results"].count(saved.id.hex), 1)
 
     def test_smoothing_requires_shots_and_hold_stops_at_cut(self):
         self.geometry()

@@ -161,7 +161,7 @@ is running, then retry from the saved settings.
 `visualization_spatial.py` adapts stored geometry and current clusters;
 `visualization_compositor.py` draws transparent frames, and
 `visualization_render.py` streams those frames into FFmpeg alongside ASS text.
-`utils.spatial_tracking` provides conservative geometry matching. Snapshot version
+`tibava_utils.spatial_tracking` provides conservative geometry matching. Snapshot version
 2 adds spatial records/cards; version 1 scalar and caption snapshots still render.
 The active-speaker model currently buffers decoded video in memory, so long/high
 resolution source videos can require substantial inference-worker RAM.

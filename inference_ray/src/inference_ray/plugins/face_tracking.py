@@ -4,8 +4,8 @@ import math
 import numpy as np
 
 from inference_ray.plugin import AnalyserPlugin, AnalyserPluginManager
-from data import BboxesData, AnnotationData, Annotation, ShotsData, FacesData
-from utils.spatial_tracking import assign_tracks
+from tibava_data import BboxesData, AnnotationData, Annotation, ShotsData, FacesData
+from tibava_utils.spatial_tracking import assign_tracks
 
 
 default_parameters = {"fps": 25, "min_track": 1, "num_failed_det": 10, "min_face_size": 0.05}

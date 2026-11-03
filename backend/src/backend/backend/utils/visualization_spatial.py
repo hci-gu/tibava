@@ -13,7 +13,7 @@ from django.conf import settings
 from PIL import Image
 
 from backend.models import ClusterTimelineItem, PluginRun, PluginRunResult, Timeline, VideoAnalysisState
-from utils.spatial_tracking import assign_tracks, box_iou, valid_box
+from tibava_utils.spatial_tracking import assign_tracks, box_iou, valid_box
 
 
 SPATIAL_NAMES = {"ocr_boxes": "OCR boxes", "speaker_tracks": "Active speaker",
@@ -36,13 +36,14 @@ def spatial_sources(video):
         results = list(run.results.all())
         face = run.type == "face_clustering"
         result_types = {result.type for result in results}
-        geometry = face and {PluginRunResult.TYPE_BBOXES, PluginRunResult.TYPE_IMAGE_EMBEDDINGS}.issubset(result_types)
+        geometry = (face and PluginRunResult.TYPE_IMAGE_EMBEDDINGS in result_types
+                    and bool({PluginRunResult.TYPE_BBOXES, PluginRunResult.TYPE_BBOXES_UPSTREAM} & result_types))
         sources.append({
             "id": f"clusters:{run.id.hex}", "name": "Face clusters" if face else "Place clusters",
             "kind": "face_clusters" if face else "place_clusters", "run_id": run.id.hex,
             "plugin": run.type, "date": run.date.isoformat(),
             "modes": ["cluster_cards", "face_boxes"] if geometry else ["cluster_cards"],
-            "landmarks_available": any(result.type == PluginRunResult.TYPE_KEYPOINTS for result in results),
+            "landmarks_available": bool({PluginRunResult.TYPE_KEYPOINTS, PluginRunResult.TYPE_KPSS} & result_types),
             "notice": "" if geometry or not face else "This older run has no saved boxes. Cards work now; run Face clustering again for boxes and landmarks.",
             "clusters": [{"id": cluster.id.hex, "name": cluster.name, "color": cluster_color(cluster.id)} for cluster in clusters],
         })
@@ -137,14 +138,14 @@ def cluster_snapshot(video, layer, manager, start, end):
                 records.append({"time": item.time, "end": item.time + (item.delta_time or 0.5),
                                 **memberships[item.embedding_id]})
     if layer["mode"] == "face_boxes":
-        box_result = run.results.filter(type=PluginRunResult.TYPE_BBOXES).first()
+        box_result = run.results.filter(type__in=[PluginRunResult.TYPE_BBOXES, PluginRunResult.TYPE_BBOXES_UPSTREAM]).first()
         embeddings_result = run.results.filter(type=PluginRunResult.TYPE_IMAGE_EMBEDDINGS).first()
         if box_result is None or embeddings_result is None:
             raise ValueError("This clustering run has no saved geometry. Run Face clustering again.")
         with manager.load(embeddings_result.data_id) as embeddings:
             by_face = {embedding.ref_id: memberships[embedding.id] for embedding in embeddings.embeddings if embedding.id in memberships}
         points = {}
-        point_result = run.results.filter(type=PluginRunResult.TYPE_KEYPOINTS).first()
+        point_result = run.results.filter(type__in=[PluginRunResult.TYPE_KEYPOINTS, PluginRunResult.TYPE_KPSS]).first()
         if layer["show_landmarks"] and point_result:
             with manager.load(point_result.data_id) as landmarks:
                 points = {point.ref_id: [[float(x), float(y), 1] for x, y in zip(point.x, point.y)] for point in landmarks.kpss}

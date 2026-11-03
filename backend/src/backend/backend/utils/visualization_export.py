@@ -11,7 +11,7 @@ from django.db.models import Count, Q
 from backend.models import PluginRun, PluginRunResult, Timeline
 from backend.utils.visualization_render import scalar_intervals
 from backend.utils.visualization_spatial import spatial_sources, normalize_spatial_options, build_spatial_snapshot, link_speaker_clusters
-from data import DataManager
+from tibava_data import DataManager
 
 
 def export_directory(job_id):
