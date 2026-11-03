@@ -99,6 +99,9 @@
                   @change="videoStore.toggleSelected(item.id)"
                 ></v-checkbox>
               </v-card-actions>
+              <v-btn text small color="primary" class="px-0" @click="visualize(item.id)">
+                <v-icon left small>mdi-play-box-outline</v-icon>Visualize
+              </v-btn>
             </v-card-text>
             <v-progress-linear
               v-if="item.progress && item.progress.total"
@@ -111,6 +114,7 @@
         </div>
         <v-pagination v-if="videoStore.listPages > 1" class="mt-6" :value="videoStore.listOptions.page"
           :length="videoStore.listPages" :total-visible="7" aria-label="Video pages" @input="changePage" />
+        <ModalVisualizationExport v-if="visualizationVideoId" v-model="showVisualization" :video-id="visualizationVideoId" />
       </v-container>
       <v-container v-else>
         <v-col justify="space-around">
@@ -148,6 +152,7 @@
 import router from "../router";
 import ModalVideoUpload from "@/components/ModalVideoUpload.vue";
 import ModalVideoRename from "@/components/ModalVideoRename.vue";
+import ModalVisualizationExport from "@/components/ModalVisualizationExport.vue";
 import TimeMixin from "../mixins/time";
 import { mapStores } from "pinia";
 import { useVideoStore } from "@/store/video.js";
@@ -162,6 +167,8 @@ export default {
       searchTimer: null,
       pollTimer: null,
       active: false,
+      visualizationVideoId: null,
+      showVisualization: false,
       sortOptions: [
         { text: "Newest first", value: "-date" },
         { text: "Oldest first", value: "date" },
@@ -187,6 +194,10 @@ export default {
     this.videoStore.clearSelected();
   },
   methods: {
+    visualize(videoId) {
+      this.visualizationVideoId = videoId;
+      this.showVisualization = true;
+    },
     selectPage() {
       this.videoStore.videoSelected = this.videos.map(video => video.id);
     },
@@ -253,6 +264,8 @@ export default {
         clearTimeout(this.pollTimer);
         this.videoStore.clearStore();
         this.searchInput = "";
+        this.showVisualization = false;
+        this.visualizationVideoId = null;
       }
     },
     "videoStore.listRevision"() {
@@ -265,6 +278,7 @@ export default {
   components: {
     ModalVideoUpload,
     ModalVideoRename,
+    ModalVisualizationExport,
   },
 };
 </script>

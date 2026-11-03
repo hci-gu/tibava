@@ -57,13 +57,13 @@ def spatial_sources(video):
     return sources
 
 
-def normalize_spatial_options(layer, source):
+def normalize_spatial_options(layer, source, max_clusters=12):
     result = {}
     clusters = source.get("clusters", [])
     if clusters:
         allowed = {entry["id"] for entry in clusters}
         selected = layer.get("cluster_ids", [entry["id"] for entry in clusters])
-        if not isinstance(selected, list) or not 1 <= len(selected) <= 12 or any(not isinstance(value, str) or value not in allowed for value in selected):
+        if not isinstance(selected, list) or not selected or (max_clusters is not None and len(selected) > max_clusters) or any(not isinstance(value, str) or value not in allowed for value in selected):
             raise ValueError("Choose between one and twelve clusters from this run.")
         if len(set(selected)) != len(selected):
             raise ValueError("A cluster is selected twice.")
@@ -209,7 +209,7 @@ def build_spatial_snapshot(video, layer, manager, start, end):
         elif layer["mode"] == "face_expressions" and record.get("scores"):
             name, score = max(record["scores"].items(), key=lambda pair: pair[1])
             record["label"] = f"Predicted {name}: {score:.2f}"
-    if not any(record["time"] < end - start and record["end"] > 0 for record in filtered):
+    if not layer.get("allow_empty") and not any(record["time"] < end - start and record["end"] > 0 for record in filtered):
         raise ValueError(f"No detections in this clip for {layer['label']} at the selected threshold.")
     snapshot["records"] = filtered
     snapshot["coordinate_space"] = "normalized_decoded_xywh"

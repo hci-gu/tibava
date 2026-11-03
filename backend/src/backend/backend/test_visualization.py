@@ -12,6 +12,7 @@ from backend.models import Annotation, PluginRun, PluginRunResult, Timeline, Tim
 from backend.tasks.video_visualization import render_visualization_export
 from backend.utils.visualization_export import available_sources, build_snapshot, export_directory, validate_configuration
 from backend.utils.visualization_render import RenderCancelled, merged_intervals, render_video, safe_text, scalar_intervals
+from backend.utils.visualization_plugins import plugin_choices, plugin_configuration, summarize_scores
 
 
 class VisualizationTimingTests(SimpleTestCase):
@@ -70,6 +71,88 @@ class VisualizationApiTests(TestCase):
         sources = available_sources(self.video)
         self.assertEqual([entry["name"] for entry in sources if entry["kind"] == "scalar"], [PluginRun.STATUS_DONE])
         self.assertEqual(sources[-1]["kind"], "caption")
+
+    def test_simple_sources_expose_plugins_and_video_without_timeline_choices(self):
+        response = self.client.get("/video/visualization/sources", {"video_id": self.video.id.hex, "simple": "1"})
+        data = response.json()
+        self.assertEqual(data["video"]["name"], "Demo")
+        self.assertEqual(data["plugins"], [{"id": "transcript", "name": "Speech transcript"}])
+        self.assertNotIn("sources", data)
+
+    @patch("backend.views.video_visualization.render_visualization_export.apply_async")
+    def test_simple_preview_and_export_include_whole_video_and_automatic_captions(self, enqueue):
+        for preview in (True, False):
+            response = self.post("create", {"video_id": self.video.id.hex, "preview": preview, "plugins": ["transcript"]})
+            self.assertEqual(response.status_code, 202, response.content)
+            job = VideoVisualizationExport.objects.get(id=response.json()["entry"]["id"])
+            snapshot = json.loads((export_directory(job.id) / "snapshot.json").read_text(encoding="utf-8"))
+            self.assertEqual((snapshot["start"], snapshot["render_end"], snapshot["audio"]), (0, 20, True))
+            self.assertEqual(snapshot["layers"][0]["mode"], "caption")
+            self.assertEqual(snapshot["layers"][0]["intervals"], [[2, 9, "Hello world"]])
+            self.assertEqual(job.configuration["plugins"], ["transcript"])
+        self.assertEqual(enqueue.call_count, 2)
+
+    def test_simple_selection_rejects_missing_foreign_duplicate_and_invalid_plugins(self):
+        foreign_video = Video.objects.create(owner=self.other, name="Other", ext=".mp4", duration=20)
+        run = PluginRun.objects.create(video=foreign_video, type="audio_rms", status=PluginRun.STATUS_DONE)
+        PluginRunResult.objects.create(plugin_run=run, name="Audio RMS", type=PluginRunResult.TYPE_SCALAR)
+        for selected in ([], "transcript", [None], ["transcript", "transcript"], ["audio_rms"], ["missing"]):
+            with self.subTest(selected=selected):
+                response = self.post("create", {"video_id": self.video.id.hex, "plugins": selected})
+                self.assertEqual(response.status_code, 400)
+        self.assertFalse(VideoVisualizationExport.objects.exists())
+
+    def test_plugin_choices_use_latest_available_completed_run_and_group_all_classes(self):
+        for status in (PluginRun.STATUS_DONE, PluginRun.STATUS_DONE, PluginRun.STATUS_RUNNING):
+            run = PluginRun.objects.create(video=self.video, type="shot_scale_and_movement", status=status)
+            for index in range(9):
+                PluginRunResult.objects.create(plugin_run=run, name=f"Class {index}", type=PluginRunResult.TYPE_SCALAR)
+            if status == PluginRun.STATUS_DONE:
+                expected_run = run.id.hex
+        choice = next(choice for choice in plugin_choices(available_sources(self.video)) if choice["id"] == "shot_scale_and_movement")
+        self.assertEqual(len(choice["sources"]), 9)
+        self.assertEqual({source["run_id"] for source in choice["sources"]}, {expected_run})
+        configuration = plugin_configuration(self.video, [choice["id"]], available_sources(self.video))
+        self.assertEqual(len(configuration["layers"]), 1)
+        self.assertEqual(len(configuration["layers"][0]["sources"]), 9)
+
+    def test_legacy_annotation_names_map_to_plugins_and_diarized_transcripts_are_preferred(self):
+        sources = [
+            {"id": "timeline:a", "name": "Audio Classification / Shot", "kind": "label"},
+            {"id": "timeline:b", "name": "Transcript", "kind": "caption"},
+            {"id": "timeline:c", "name": "Transcript / SPEAKER_00", "kind": "caption"},
+            {"id": "timeline:d", "name": "Shot Scale", "kind": "label"},
+        ]
+        choices = {choice["id"]: choice for choice in plugin_choices(sources)}
+        self.assertEqual(set(choices), {"audio_classification", "transcript", "shot_scale_and_movement"})
+        self.assertEqual([source["id"] for source in choices["transcript"]["sources"]], ["timeline:c"])
+
+    def test_automatic_spatial_prefers_boxes_and_includes_all_clusters(self):
+        source = {"id": "clusters:run", "plugin": "face_clustering", "name": "Faces", "kind": "face_clusters",
+                  "run_id": "run", "date": "2026", "modes": ["cluster_cards", "face_boxes"],
+                  "clusters": [{"id": str(index), "name": f"Face {index}"} for index in range(20)]}
+        scalar = {"id": "result:x", "plugin": "face_clustering", "name": "Face", "kind": "scalar", "run_id": "run", "date": "2026"}
+        configuration = plugin_configuration(self.video, ["face_clustering"], [source, scalar])
+        layer = configuration["layers"][0]
+        self.assertEqual(layer["mode"], "face_boxes")
+        self.assertEqual(len(layer["cluster_ids"]), 20)
+        self.assertFalse(layer["smooth"])
+        self.assertFalse(layer["show_legend"])
+
+    def test_score_summary_respects_sample_gaps_and_selects_strongest_classes(self):
+        layers = [{"label": f"Scale / Class {index}", "intervals": [[0, 1, str(index)], [2, 3, str(4 - index)]]} for index in range(5)]
+        intervals = summarize_scores(layers, 4)
+        self.assertEqual([(item[0], item[1]) for item in intervals], [(0, 1), (2, 3)])
+        self.assertIn("Class 4: 4, Class 3: 3, Class 2: 2", intervals[0][2])
+        self.assertIn("Class 0: 4, Class 1: 3, Class 2: 2", intervals[1][2])
+
+    def test_adjacent_score_samples_do_not_disappear_at_shared_boundaries(self):
+        self.assertEqual(summarize_scores([{"label": "Brightness", "intervals": [[0, 1, "1"], [1, 2, "2"]]},
+                                           {"label": "Other", "intervals": []}], 2),
+                         [[0, 1, "Brightness: 1"], [1, 2, "Brightness: 2"]])
+
+    def test_single_metric_keeps_its_value_without_repeating_the_plugin_name(self):
+        self.assertEqual(summarize_scores([{"label": "Audio RMS", "intervals": [[0, 1, "0.5"]]}], 1), [[0, 1, "0.5"]])
 
     def test_scalar_classes_use_their_timeline_names(self):
         run = PluginRun.objects.create(video=self.video, type="shot_scale", status=PluginRun.STATUS_DONE)

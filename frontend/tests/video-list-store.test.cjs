@@ -128,7 +128,7 @@ function homeSetup() {
     .match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace(/^import .*;\r?\n/gm, "")
     .replace("export default", "module.exports =");
-  const context = { module: { exports: {} }, TimeMixin: {}, ModalVideoUpload: {}, ModalVideoRename: {},
+  const context = { module: { exports: {} }, TimeMixin: {}, ModalVideoUpload: {}, ModalVideoRename: {}, ModalVisualizationExport: {},
     mapStores: () => ({}), useVideoStore() {}, usePluginRunStore() {}, useUserStore() {}, document,
     setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; },
     clearTimeout(id) { timers.delete(id); } };

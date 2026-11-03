@@ -14,6 +14,7 @@ from backend.tasks.video_visualization import render_visualization_export
 from backend.utils.visualization_export import (
     available_sources, build_snapshot, export_directory, validate_configuration,
 )
+from backend.utils.visualization_plugins import plugin_choices, plugin_configuration
 
 
 logger = logging.getLogger(__name__)
@@ -41,7 +42,12 @@ class VideoVisualizationSources(VisualizationView):
     def get(self, request):
         video = Video.objects.get(id=request.GET.get("video_id"), owner=request.user)
         jobs = video.visualization_exports.filter(owner=request.user)[:20]
-        return JsonResponse({"status": "ok", "sources": available_sources(video),
+        sources = available_sources(video)
+        if request.GET.get("simple") == "1":
+            return JsonResponse({"status": "ok", "video": {"id": video.id.hex, "name": video.name, "duration": video.duration},
+                                 "plugins": [{"id": choice["id"], "name": choice["name"]} for choice in plugin_choices(sources)],
+                                 "jobs": [job.to_dict() for job in jobs]})
+        return JsonResponse({"status": "ok", "sources": sources,
                              "jobs": [job.to_dict() for job in jobs]})
 
 
@@ -54,7 +60,9 @@ class VideoVisualizationCreate(VisualizationView):
         preview = payload.get("preview", False)
         if not isinstance(preview, bool):
             raise ValueError("Invalid preview option.")
-        configuration = validate_configuration(video, payload.get("configuration"), available_sources(video))
+        sources = available_sources(video)
+        configuration = (plugin_configuration(video, payload["plugins"], sources) if "plugins" in payload
+                         else validate_configuration(video, payload.get("configuration"), sources))
         # Freeze values before enqueueing: subsequent annotation edits cannot change this job.
         snapshot = build_snapshot(video, configuration, preview)
         with transaction.atomic():

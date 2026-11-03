@@ -1,16 +1,34 @@
 # Visualization video export
 
-Open a video and choose **Export → Export visualization video**. Select existing
-scalar results, annotation/transcript timelines, or spatial results, choose a time range, then
-preview its first five seconds or export the complete range as an MP4. Rendering
-continues after the dialog closes. Reopen it to see progress, cancel jobs, play or
-download completed videos, and reuse their settings.
+On the **Videos** page, click **Visualize** on a video card. Choose one or more
+plugins, then press **Preview** or **Export MP4**. The same Visualize button is
+available in the analysis editor. Both actions render the **entire video**, with
+original audio. There are no timeline, shot, range, cluster or styling controls.
 
-Exports support up to six layers (at most five metric/label rows, one caption
-timeline, and twelve selected clusters). They offer colors, text size, panel opacity, maximum long-edge
-resolution (720, 1280 or 1920 pixels), and optional original audio. They preserve
-aspect ratio and do not upscale. Export reuses completed analysis. Run analysis
-plugins first, then select their results in the export dialog.
+Choose up to six plugins per video. The backend selects the latest available
+completed run for each plugin, uses spatial overlays when available, and combines
+scalar classes into one panel per plugin. Multi-class panels show the three
+strongest values per output group at each timestamp; single metrics show their
+value. Missing samples remain gaps. Transcript output appears as captions.
+All clusters are included automatically; face boxes are preferred when their
+geometry is available, otherwise face cards are used. Sampled geometry avoids
+requiring a shot timeline for interpolation.
+
+Older annotation outputs have no stored plugin-run link. Known, unambiguous
+catalog timeline names are grouped under the corresponding plugin. Unattributed
+transcripts appear as **Speech transcript**, other annotations as **Annotations**.
+Diarized transcript children take precedence over a duplicate flat transcript.
+Current annotation text and edited cluster memberships are retained.
+
+Rendering continues after the dialog closes. Reopen it to see progress, cancel
+active jobs, play or download completed videos. Previous previews and exports
+are under a collapsed history section. Changing plugin selection requires a new
+preview. Analysis must already exist; visualization does not rerun plugins.
+
+Automatic output uses a 1280-pixel maximum long edge, preserves aspect ratio and
+never upscales. The legacy configuration API remains compatible with old
+saved exports and its explicit layer/range options; those controls are no longer
+part of the UI.
 
 ## Spatial visualizations
 
@@ -28,7 +46,7 @@ manual moves and deletions. Colors are stable per cluster and can be overridden.
 Snapshots freeze memberships, labels, geometry, and small embedded thumbnails.
 Old exports remain unchanged when clusters are edited later.
 
-Sampled boxes are the default. Optional interpolation connects nearby,
+Sampled boxes are used by the simplified workflow. Legacy API interpolation connects nearby,
 unambiguous geometry matches and requires a shot timeline. It stops at cuts,
 gaps over 0.75 seconds, and ambiguous matches; it cannot recover missed detections.
 Use denser analysis for fast motion. Person numbers are local tracks, with no
@@ -40,8 +58,8 @@ Expression labels describe model predictions of visible expressions. Speaker
 scores use the model's zero decision boundary, not calibrated probabilities.
 OCR merged boxes have no confidence score. Pose keypoints use a model heatmap
 score threshold of 2 for visibility; person detection confidence is configurable.
-Crowded scenes can produce overlapping labels; disable labels/cards or select
-fewer clusters to keep the output readable.
+Crowded scenes can produce overlapping labels; selecting fewer spatial plugins
+can keep the output readable.
 
 Older face runs can always supply cards. To recover boxes without changing any
 curated clusters, an operator who knows the original cached analyser output IDs can run:
@@ -102,16 +120,15 @@ versions, the existing Vue CLI 4 / Webpack 4 build needs
 ## Data and timing
 
 Submission validates ownership, completed scalar runs, supported visualization
-types, clip bounds, and a maximum of two active exports per user. Annotation
+types, video duration, and a maximum of two active exports per user. Annotation
 timelines can be rendered as panel labels or captions. Unlabelled shot segments
 show their source start time. Empty parent timelines are omitted.
 
 Each submission writes an immutable `snapshot.json` containing configuration,
 source file identity, selected result/timeline IDs, and clipped overlay intervals.
-The **Data and settings** download exposes that snapshot. Later annotation edits
-or result deletion do not alter a queued render. **Reuse settings** creates a new
-snapshot from the currently available results; it is not a byte-for-byte replay
-of an older snapshot. Reproduction of an old snapshot also requires its original
+The legacy manifest download endpoint exposes that snapshot. Later annotation edits
+or result deletion do not alter a queued render. Each new preview/export creates
+a new snapshot from the currently available results. Reproduction of an old snapshot also requires its original
 source video and a compatible FFmpeg/font environment.
 
 Scalar values are held for their recorded `delta_time`, bounded by the next
@@ -130,8 +147,9 @@ is retained. Normalized decoded-frame geometry is transformed for display rotati
 and sample aspect ratio. Existing analysis timestamps are used as stored; historical decoder
 timing inaccuracies cannot be repaired by this export layer.
 
-Preview and export use the same renderer and output settings. Preview limits
-the interval to five seconds. Cancellation stops the encoder and removes its
+Preview and export use the same renderer, whole-video interval and output settings.
+Older explicit-range API preview requests still limit the interval to five seconds
+for compatibility. Cancellation stops the encoder and removes its
 partial MP4. Download and playback endpoints require the video's owner; playback
 supports HTTP byte ranges. No output is published into the public media folder.
 
@@ -158,6 +176,7 @@ is running, then retry from the saved settings.
 ## Extension points and verification
 
 `utils/visualization_export.py` validates and freezes selections;
+`visualization_plugins.py` resolves plugin choices and automatic whole-video settings;
 `visualization_spatial.py` adapts stored geometry and current clusters;
 `visualization_compositor.py` draws transparent frames, and
 `visualization_render.py` streams those frames into FFmpeg alongside ASS text.

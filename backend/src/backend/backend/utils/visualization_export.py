@@ -133,15 +133,24 @@ def validate_configuration(video, payload, sources):
 
 def build_snapshot(video, configuration, preview):
     start = configuration["start"]
-    end = min(configuration["end"], start + 5) if preview else configuration["end"]
+    end = min(configuration["end"], start + 5) if preview and not configuration.get("whole_video") else configuration["end"]
     snapshot = {**configuration, "version": 2, "video_id": video.id.hex,
                 "source_file": video.file.hex, "source_ext": video.ext,
                 "render_end": end, "layers": []}
     manager = DataManager(settings.DATA_OUTPUT_PATH)
     for layer in configuration["layers"]:
         kind, source_id = layer["source_id"].split(":", 1)
+        if kind == "plugin":
+            from backend.utils.visualization_plugins import summarize_scores
+            parts = build_snapshot(video, {**configuration, "layers": layer["sources"]}, preview)["layers"]
+            if all(part["mode"] == "scalar" for part in parts):
+                intervals = summarize_scores(parts, end - start)
+            else:
+                intervals = [interval for part in parts for interval in part["intervals"]]
+            snapshot["layers"].append({**layer, "intervals": intervals, "sources": parts})
+            continue
         if kind in ("clusters", "spatial"):
-            snapshot["layers"].append(build_spatial_snapshot(video, layer, manager, start, end))
+            snapshot["layers"].append(build_spatial_snapshot(video, {**layer, "allow_empty": bool(configuration.get("whole_video"))}, manager, start, end))
             continue
         if kind == "result":
             result = PluginRunResult.objects.get(
@@ -166,7 +175,7 @@ def build_snapshot(video, configuration, preview):
                 intervals.append([max(start, segment.start) - start, min(end, segment.end) - start,
                                   labels or f"Segment at {segment.start:.2f}s"])
             provenance = {"timeline_id": timeline.id.hex}
-        if not intervals:
+        if not intervals and not configuration.get("whole_video"):
             raise ValueError(f"No data in the selected clip for {layer['label']}.")
         snapshot["layers"].append({**layer, **provenance, "intervals": intervals})
     link_speaker_clusters(snapshot["layers"])

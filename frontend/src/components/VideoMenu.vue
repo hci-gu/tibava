@@ -1,5 +1,6 @@
 <template>
   <div>
+    <v-btn tile text @click="showVisualizationExport = true"><v-icon left>mdi-play-box-outline</v-icon>Visualize</v-btn>
     <v-menu min-width="175" offset-y bottom left>
       <!-- open-on-hover close-delay -->
       <template v-slot:activator="{ attrs, on }">
@@ -10,12 +11,11 @@
       </template>
       <v-list>
         <v-list-item @click="showModalExport = true"><v-list-item-title>Export analysis data</v-list-item-title></v-list-item>
-        <v-list-item @click="showVisualizationExport = true"><v-list-item-title>Export visualization video</v-list-item-title></v-list-item>
       </v-list>
     </v-menu>
 
     <ModalExport v-model="showModalExport"> </ModalExport>
-    <ModalVisualizationExport v-model="showVisualizationExport" :video-id="videoId" :duration="playerStore.videoDuration" />
+    <ModalVisualizationExport v-model="showVisualizationExport" :video-id="videoId" />
   </div>
 </template>
 
