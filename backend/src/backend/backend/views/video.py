@@ -1,5 +1,6 @@
 import json
 import logging
+import uuid
 from backend.plugin_manager import PluginManager
 
 from backend.utils import (
@@ -9,11 +10,12 @@ from backend.utils.video_ingest import ingest_video_file
 
 from django.views import View
 from django.http import JsonResponse
-from django.db.models import Count
+from django.db.models import CharField, Count, F, Q, Value
+from django.db.models.functions import Cast, Lower, Replace
 
 # from django.core.exceptions import BadRequest
 
-from backend.models import Video
+from backend.models import PluginRun, Timeline, Video
 
 
 logger = logging.getLogger(__name__)
@@ -78,19 +80,80 @@ class VideoUpload(View):
 
 
 class VideoList(View):
+    PAGE_SIZE = 12
+    MAX_PAGE_SIZE = 48
+
     def get(self, request):
         try:
             if not request.user.is_authenticated:
                 return JsonResponse(
                     {"status": "error", "type": "not_authenticated"}, status=403
                 )
+            try:
+                page = int(request.GET.get("page", 1))
+                page_size = int(request.GET.get("page_size", self.PAGE_SIZE))
+                sort = request.GET.get("sort", "-date")
+                search = request.GET.get("search", "").strip()
+                if page < 1 or not 1 <= page_size <= self.MAX_PAGE_SIZE:
+                    raise ValueError
+                if sort not in {"date", "-date", "name", "-name", "duration", "-duration"}:
+                    raise ValueError
+                if len(search) > 256:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return JsonResponse({"status": "error", "type": "invalid_list_parameters"}, status=400)
+
+            owned = Video.objects.filter(owner=request.user)
+            total_videos = owned.count()
+            filtered = owned
+            if search:
+                match = Q(name__icontains=search)
+                compact_id = search.replace("-", "").lower()
+                if compact_id and len(compact_id) <= 32 and all(char in "0123456789abcdef" for char in compact_id):
+                    if len(compact_id) == 32:
+                        match |= Q(id=uuid.UUID(hex=compact_id))
+                    else:
+                        # PostgreSQL renders UUIDs with hyphens; SQLite does not.
+                        filtered = filtered.alias(search_id=Replace(Cast("id", CharField()), Value("-"), Value("")))
+                        match |= Q(search_id__icontains=compact_id)
+                filtered = filtered.filter(match)
+            total = filtered.count() if search else total_videos
+            pages = max(1, (total + page_size - 1) // page_size)
+            page = min(page, pages)
+            field = sort.lstrip("-")
+            order = Lower("name") if field == "name" else F(field)
+            order = order.desc(nulls_last=True) if sort.startswith("-") else order.asc(nulls_last=True)
+            offset = (page - 1) * page_size
+            # Page before aggregating: never join all of the owner's timelines
+            # or plugin runs just to display a small set of video cards.
+            videos = list(filtered.order_by(order, "id")[offset:offset + page_size])
+            ids = [video.id for video in videos]
+            timeline_counts = dict(Timeline.objects.filter(video_id__in=ids).order_by().values(
+                "video_id"
+            ).annotate(total=Count("id")).values_list("video_id", "total"))
+            progress = {
+                entry["video_id"]: entry
+                for entry in PluginRun.objects.filter(video_id__in=ids).order_by().values("video_id").annotate(
+                    total=Count("id"),
+                    completed=Count("id", filter=Q(status__in=[
+                        PluginRun.STATUS_DONE, PluginRun.STATUS_ERROR, PluginRun.STATUS_UNKNOWN,
+                    ])),
+                    active=Count("id", filter=Q(status__in=[
+                        PluginRun.STATUS_RUNNING, PluginRun.STATUS_QUEUED, PluginRun.STATUS_WAITING,
+                    ])),
+                )
+            }
             entries = []
-            videos = Video.objects.filter(owner=request.user).annotate(
-                timeline_count=Count("timeline", distinct=True)
-            )
             for video in videos:
-                entries.append(video.to_dict(timeline_count=video.timeline_count))
-            return JsonResponse({"status": "ok", "entries": entries})
+                summary = progress.get(video.id, {"total": 0, "completed": 0, "active": 0})
+                entries.append({
+                    **video.to_dict(timeline_count=timeline_counts.get(video.id, 0)),
+                    "progress": {key: summary[key] for key in ("total", "completed", "active")},
+                })
+            return JsonResponse({
+                "status": "ok", "entries": entries, "page": page, "page_size": page_size,
+                "total": total, "total_videos": total_videos, "pages": pages,
+            })
         except Exception as e:
             logger.exception("Error listing videos")
             return JsonResponse({"status": "error"}, status=500)

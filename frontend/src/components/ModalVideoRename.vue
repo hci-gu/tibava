@@ -52,7 +52,8 @@ export default {
   computed: {
     name: {
       get() {
-        const name = this.videoStore.get(this.video).name;
+        const video = this.videoStore.get(this.video);
+        const name = video ? video.name : "";
         return this.nameProxy === null ? name : this.nameProxy;
       },
       set(val) {

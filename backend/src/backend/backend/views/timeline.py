@@ -1,6 +1,7 @@
 import json
 import logging
 import traceback
+import uuid
 
 from django.views import View
 from django.http import JsonResponse
@@ -48,15 +49,26 @@ class TimelineListAll(View):
             if not request.user.is_authenticated:
                 return JsonResponse({"status": "error"})
             
-            timelines = (Timeline.objects.filter(video__owner=request.user)
-                                         .prefetch_related('plugin_run_result'))
+            timelines = Timeline.objects.filter(video__owner=request.user).select_related("video", "parent", "plugin_run_result")
+            scoped = "video_ids" in request.GET
+            if scoped:
+                try:
+                    ids = request.GET["video_ids"].split(",")
+                    if not 1 <= len(ids) <= 48:
+                        raise ValueError
+                    ids = [uuid.UUID(value) for value in ids]
+                except (TypeError, ValueError, AttributeError):
+                    return JsonResponse({"status": "error", "type": "invalid_video_ids"}, status=400)
+                timelines = timelines.filter(video_id__in=ids)
             add_results_type = (
                 request.GET.get("add_results_type", "false").lower() == "true"
             )
 
             entries = []
             for timeline in timelines:
-                result = timeline.to_dict()
+                result = timeline.to_dict(include_refs_hashes=not scoped)
+                if scoped and timeline.plugin_run_result_id:
+                    result["plugin_run_result_id"] = timeline.plugin_run_result_id.hex
                 if add_results_type:
                     result['plugin'] = {'type': None}
                     if timeline.plugin_run_result:

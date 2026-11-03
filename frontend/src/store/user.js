@@ -1,6 +1,7 @@
 import axios from "../plugins/axios";
 import config from "../../app.config";
 import { defineStore } from "pinia";
+import { useVideoStore } from "./video";
 
 function getCookie(name) {
   let cookieValue = null;
@@ -86,6 +87,7 @@ export const useUserStore = defineStore("user", {
             }
             this.loggedIn = true;
           } else {
+            useVideoStore().clearStore();
             this.username = null;
             this.email = null;
             this.loggedIn = false;
@@ -95,6 +97,7 @@ export const useUserStore = defineStore("user", {
           }
         })
         .catch(() => {
+          useVideoStore().clearStore();
           this.loggedIn = false;
         })
         .finally(() => {
@@ -154,6 +157,7 @@ export const useUserStore = defineStore("user", {
         .post(`${config.API_LOCATION}/user/logout`, { params })
         .then((res) => {
           if (res.data.status === "ok") {
+            useVideoStore().clearStore();
             this.username = null;
             this.email = null;
             this.date = null;

@@ -212,12 +212,15 @@ export const useTimelineStore = defineStore("timeline", {
       //     this.timelineSegments[timelineSegmentId].selected = false;
       // }
     },
-    async fetchAll({ addResultsType = false }) {
-      if (this.isLoading) {
+    async fetchAll({ addResultsType = false, videoIds = null }) {
+      if (videoIds && !videoIds.length) return;
+      if (!videoIds && this.isLoading) {
         return;
       }
-      this.isLoading = true;
+      // Scoped dialog requests must not be skipped by another video's load.
+      if (!videoIds) this.isLoading = true;
       let params = { add_results_type: addResultsType };
+      if (videoIds) params.video_ids = videoIds.join(",");
 
       return axios
         .get(`${config.API_LOCATION}/timeline/list_all`, { params })
@@ -228,7 +231,7 @@ export const useTimelineStore = defineStore("timeline", {
           }
         })
         .finally(() => {
-          this.isLoading = false;
+          if (!videoIds) this.isLoading = false;
         });
     },
     async fetchForVideo({ videoId = null, clear = true, force = false }) {

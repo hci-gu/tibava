@@ -61,6 +61,9 @@ class Video(models.Model):
     analyser_data_ext = models.CharField(max_length=256, blank=True, null=True)
     terms_accepted = models.BooleanField(default=False)
 
+    class Meta:
+        indexes = [models.Index(fields=["owner", "-date", "id"], name="video_owner_date_id_idx")]
+
     def to_dict(
         self,
         include_refs_hashes=True,

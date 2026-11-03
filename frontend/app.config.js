@@ -2,7 +2,7 @@ const browserLocation =
   typeof window !== "undefined" && window.location ? window.location : null;
 
 const frontendBaseUrl = browserLocation
-  ? `${browserLocation.protocol}//${browserLocation.hostname}`
+  ? browserLocation.origin
   : "http://localhost";
 
 module.exports = {

@@ -29,6 +29,14 @@ export const useVideoStore = defineStore("video", {
       videoList: [],
       isLoading: false,
       videoSelected: [],
+      listLoading: false,
+      listError: "",
+      listRequestId: 0,
+      listRevision: 0,
+      listOptions: { page: 1, pageSize: 12, search: "", sort: "-date" },
+      listTotal: 0,
+      listPages: 1,
+      totalVideos: null,
     };
   },
   getters: {
@@ -125,22 +133,37 @@ export const useVideoStore = defineStore("video", {
         this.isLoading = false;
       });
     },
-    async fetchAll() {
-      if (this.isLoading) {
-        return;
-      }
-      this.isLoading = true;
-
-      return axios
-        .get(`${config.API_LOCATION}/video/list`)
-        .then((res) => {
-          if (res.data.status === "ok") {
-            this.replaceStore(res.data.entries);
-          }
-        })
-        .finally(() => {
-          this.isLoading = false;
+    async fetchPage(options = {}, { silent = false } = {}) {
+      const query = { ...this.listOptions, ...options };
+      const changed = Object.keys(query).some(key => query[key] !== this.listOptions[key]);
+      this.listOptions = query;
+      if (changed) this.replaceStore([]);
+      const requestId = ++this.listRequestId;
+      this.listLoading = !silent;
+      this.listError = "";
+      try {
+        const res = await axios.get(`${config.API_LOCATION}/video/list`, {
+          params: { page: query.page, page_size: query.pageSize, search: query.search, sort: query.sort },
         });
+        // Search, page changes, logout and navigation can supersede a request.
+        if (requestId !== this.listRequestId) return null;
+        if (res.data.status !== "ok") throw new Error("Could not load videos");
+        this.replaceStore(res.data.entries, { preserveSelection: !changed });
+        this.listOptions = { ...query, page: res.data.page };
+        this.listTotal = res.data.total;
+        this.totalVideos = res.data.total_videos;
+        this.listPages = res.data.pages;
+        return res.data;
+      } catch (error) {
+        if (requestId === this.listRequestId) this.listError = "Could not load videos. Please try again.";
+        return null;
+      } finally {
+        if (requestId === this.listRequestId) this.listLoading = false;
+      }
+    },
+    cancelListRequest() {
+      this.listRequestId += 1;
+      this.listLoading = false;
     },
     async rename({ videoId, name }) {
       if (this.isLoading) {
@@ -153,15 +176,12 @@ export const useVideoStore = defineStore("video", {
         name: name,
       };
 
-      const newVideos = { ...this.videos };
-      newVideos[videoId].name = name;
-      Vue.set(this, "videos", newVideos);
-
       return axios
         .post(`${config.API_LOCATION}/video/rename`, params)
         .then((res) => {
           if (res.data.status === "ok") {
-            // commit("rename", { videoId, name });
+            if (this.videos[videoId]) Vue.set(this.videos[videoId], "name", name);
+            this.listRevision += 1;
           }
         })
         .finally(() => {
@@ -213,6 +233,8 @@ export const useVideoStore = defineStore("video", {
         .then((res) => {
           if (res.data.status === "ok") {
             this.deleteFromStore([video_id]);
+            if (this.totalVideos !== null) this.totalVideos = Math.max(0, this.totalVideos - 1);
+            this.listRevision += 1;
           }
         })
         .finally(() => {
@@ -331,29 +353,34 @@ export const useVideoStore = defineStore("video", {
     //     // });
     // },
     clearStore() {
+      this.cancelListRequest();
       this.videos = {};
       this.videoList = [];
       this.videoSelected = [];
+      this.listOptions = { page: 1, pageSize: 12, search: "", sort: "-date" };
+      this.listTotal = 0;
+      this.listPages = 1;
+      this.totalVideos = null;
+      this.listError = "";
     },
     deleteFromStore(ids) {
       ids.forEach((id) => {
         let index = this.videoList.findIndex((f) => f === id);
-        this.videoList.splice(index, 1);
-        delete this.videos[id];
+        if (index >= 0) this.videoList.splice(index, 1);
+        Vue.delete(this.videos, id);
+        this.videoSelected = this.videoSelected.filter(selected => selected !== id);
       });
     },
     addToStore(video) {
-      this.videos[video.id] = video;
-      this.videoList.push(video.id);
+      // Uploads invalidate the current page; do not append an out-of-order card.
+      if (this.totalVideos !== null) this.totalVideos += 1;
+      this.listRevision += 1;
     },
-    replaceStore(videos) {
-      this.videos = {};
-      this.videoList = [];
-      this.videoSelected = [];
-      videos.forEach((e) => {
-        this.videos[e.id] = e;
-        this.videoList.push(e.id);
-      });
+    replaceStore(videos, { preserveSelection = false } = {}) {
+      this.videos = Object.fromEntries(videos.map(video => [video.id, video]));
+      this.videoList = videos.map(video => video.id);
+      this.videoSelected = preserveSelection
+        ? this.videoSelected.filter(id => this.videoList.includes(id)) : [];
     },
     toggleSelected(id) {
       if (this.videoSelected.includes(id)) {

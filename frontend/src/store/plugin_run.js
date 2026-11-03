@@ -18,6 +18,7 @@ export const usePluginRunStore = defineStore("pluginRun", {
       pluginRunList: [],
       isLoading: false,
       pluginInProgress: false,
+      submissionRevision: 0,
       progressByVideo: {},
     };
   },
@@ -78,6 +79,7 @@ export const usePluginRunStore = defineStore("pluginRun", {
         .then((res) => {
           if (res.data.status === "ok") {
             this.pluginInProgress = true;
+            this.submissionRevision += 1;
             // commit('update', res.data.entries);
           }
         })

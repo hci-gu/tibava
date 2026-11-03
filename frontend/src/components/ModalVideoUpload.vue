@@ -6,7 +6,7 @@
     :fullscreen="$vuetify.breakpoint.xsOnly"
   >
     <template v-slot:activator="{ on, attrs }">
-      <slot name="activator" :on="on" :attrs="attrs">
+      <slot name="activator" :on="on" :attrs="attrs" :canUpload="canUpload">
         <v-btn tile text :disabled="!canUpload" v-bind="attrs" v-on="on">
           <v-icon>{{ "mdi-movie" }}</v-icon>
           {{ $t("modal.video.upload.link") }}
@@ -132,7 +132,7 @@ export default {
       if (this.userStore.allowance <= 0) {
         return true
       }
-      return this.userStore.allowance > this.videoStore.all.length;
+      return this.videoStore.totalVideos === null || this.userStore.allowance > this.videoStore.totalVideos;
     },
     disabled() {
       return !this.checkbox || !this.file_valid || this.uploadingProgress != 0;
@@ -150,7 +150,7 @@ export default {
       return this.userStore.max_plugin_runs;
     },
     num_videos() {
-      return this.videoStore.all.length;
+      return this.videoStore.totalVideos;
     },
 
     max_size_in_words() {

@@ -27,6 +27,11 @@
         </v-tabs>
       </v-card-title>
       <v-card-text style="overflow-y: scroll">
+        <v-progress-linear v-if="loading" indeterminate aria-label="Loading analysis options" />
+        <v-alert v-if="loadError" type="error" dense>
+          {{ loadError }}
+          <v-btn text small @click="loadOptions">Retry</v-btn>
+        </v-alert>
         <v-tabs-items v-model="tab">
           <v-tab-item class="scroll">
             <h1 class="mt-2">{{ $t("terms.title") }}</h1>
@@ -95,7 +100,7 @@
         <v-btn v-if="tab == 0" class="mr-4" :disabled="!checkbox" @click="tab++">
           {{ $t("modal.plugin.continue") }}
         </v-btn>
-        <v-btn v-if="tab == 1" :disabled="!selected || missingShotTimeline" @click="
+        <v-btn v-if="tab == 1" :disabled="loading || !!loadError || !selected || missingShotTimeline" @click="
           runPlugin(
             selected.plugin,
             selected.parameters,
@@ -128,13 +133,10 @@ export default {
       open: [1, 2],
       search: null,
       active: [],
+      loading: false,
+      loadError: "",
+      loadRequestId: 0,
     };
-  },
-  async mounted() {
-    await Promise.all([
-      this.videoBatchStore.fetchPluginCatalog(),
-      this.pluginStore.fetchAll(),
-    ]);
   },
   computed: {
     missingShotTimeline() {
@@ -173,8 +175,24 @@ export default {
     ...mapStores(usePluginRunStore, useVideoBatchStore, usePluginStore, useTimelineStore),
   },
   methods: {
+    async loadOptions() {
+      const requestId = ++this.loadRequestId;
+      this.loading = true;
+      this.loadError = "";
+      try {
+        await Promise.all([
+          this.videoBatchStore.fetchPluginCatalog(),
+          this.pluginStore.fetchAll(),
+          this.timelineStore.fetchAll({ addResultsType: true, videoIds: this.videoIds || [] }),
+        ]);
+      } catch (error) {
+        if (requestId === this.loadRequestId) this.loadError = "Could not load analysis options. Please try again.";
+      } finally {
+        if (requestId === this.loadRequestId) this.loading = false;
+      }
+    },
     async runPlugin(plugin, parameters, optional_parameters) {
-      if (this.missingShotTimeline) return;
+      if (this.loading || this.loadError || this.missingShotTimeline) return;
       parameters = parameters.concat(optional_parameters);
       parameters = parameters.map((e) => {
         if ("file" in e) {
@@ -218,7 +236,10 @@ export default {
   watch: {
     dialog(value) {
       this.$emit("input", value);
-      if (value) this.timelineStore.fetchAll({ addResultsType: true });
+      if (value) {
+        this.active = [];
+        this.loadOptions();
+      }
     },
     value(value) {
       if (value) {
