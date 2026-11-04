@@ -80,3 +80,24 @@ test('loading errors can be retried and two active jobs prevent another submissi
   await dialog.createExport(false);
   assert.equal(pending.length, 2);
 });
+
+test('missing overlays can be selected and preparation keeps polling until the video is ready', async () => {
+  const { dialog, pending, timers } = setup();
+  const load = dialog.load();
+  pending[0].resolve({ data: { video: { name: 'Demo' }, plugins: [{ id: 'body_pose', name: 'Body pose', needs_analysis: true }], jobs: [] } });
+  await load;
+  dialog.selectedPlugins = ['body_pose'];
+  assert.equal(dialog.canSubmit, true);
+  const create = dialog.createExport(false);
+  const job = { id: 'auto', status: 'queued', configuration: { plugins: ['body_pose'], preparation: { message: 'Running Body pose' } } };
+  pending[1].resolve({ data: { entry: job } }); await create;
+  const preparing = dialog.poll();
+  pending[2].resolve({ data: { entry: job } }); await preparing;
+  assert.equal(dialog.activeJobs.length, 1);
+  assert.equal(dialog.jobs[0].configuration.preparation.message, 'Running Body pose');
+  assert.equal(timers.size, 1);
+  const ready = dialog.poll();
+  pending[3].resolve({ data: { entry: { ...job, status: 'complete' } } }); await ready;
+  assert.equal(dialog.viewedJob.id, 'auto');
+  assert.equal(timers.size, 0);
+});

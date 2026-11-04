@@ -12,6 +12,7 @@ from backend.exceptions import RateLimitExceededException
 from tibava_data import DataManager
 
 from django.conf import settings
+from django.db import transaction
 from backend.utils.task import PluginRunFailed
 
 # class PluginRunResults(datacla):
@@ -68,6 +69,7 @@ class PluginManager:
         run_async: bool = True,
         dry_run: bool = False,
         on_created=None,
+        defer_until_commit=False,
         **kwargs,
     ):
         if parameters is None:
@@ -98,7 +100,7 @@ class PluginManager:
             if on_created is not None:
                 on_created(plugin_run)
         if run_async:
-            run_plugin.apply_async(
+            submit = lambda: run_plugin.apply_async(
                 (
                     {
                         "plugin": plugin,
@@ -111,6 +113,10 @@ class PluginManager:
                     },
                 )
             )
+            if defer_until_commit:
+                transaction.on_commit(submit)
+            else:
+                submit()
         else:
             try:
                 plugin_result = self.plugins()[plugin]()(

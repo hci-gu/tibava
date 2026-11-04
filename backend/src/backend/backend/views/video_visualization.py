@@ -10,11 +10,11 @@ from django.utils import timezone
 from django.views import View
 
 from backend.models import Video, VideoVisualizationExport
-from backend.tasks.video_visualization import render_visualization_export
+from backend.tasks.video_visualization import render_visualization_export, prepare_visualization_export
 from backend.utils.visualization_export import (
     available_sources, build_snapshot, export_directory, validate_configuration,
 )
-from backend.utils.visualization_plugins import plugin_choices, plugin_configuration
+from backend.utils.visualization_plugins import AUTOMATIC_OVERLAYS, visualization_choices, plugin_configuration
 
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ class VideoVisualizationSources(VisualizationView):
         sources = available_sources(video)
         if request.GET.get("simple") == "1":
             return JsonResponse({"status": "ok", "video": {"id": video.id.hex, "name": video.name, "duration": video.duration},
-                                 "plugins": [{key: choice[key] for key in ("id", "name", "description", "has_boxes")} for choice in plugin_choices(sources)],
+                                 "plugins": [{key: choice.get(key, False) for key in ("id", "name", "description", "has_boxes", "needs_analysis")} for choice in visualization_choices(sources)],
                                  "jobs": [job.to_dict() for job in jobs]})
         return JsonResponse({"status": "ok", "sources": sources,
                              "jobs": [job.to_dict() for job in jobs]})
@@ -61,10 +61,14 @@ class VideoVisualizationCreate(VisualizationView):
         if not isinstance(preview, bool):
             raise ValueError("Invalid preview option.")
         sources = available_sources(video)
-        configuration = (plugin_configuration(video, payload["plugins"], sources) if "plugins" in payload
+        configuration = (plugin_configuration(video, payload["plugins"], sources, allow_pending=True) if "plugins" in payload
                          else validate_configuration(video, payload.get("configuration"), sources))
+        prepare = bool(set(configuration.get("plugins", [])) & AUTOMATIC_OVERLAYS.keys())
+        if prepare:
+            configuration["preparation"] = {"message": "Checking analysis results…", "runs": {}}
         # Freeze values before enqueueing: subsequent annotation edits cannot change this job.
-        snapshot = build_snapshot(video, configuration, preview)
+        # Automatic overlays are frozen by the worker after their analyses finish.
+        snapshot = None if prepare else build_snapshot(video, configuration, preview)
         with transaction.atomic():
             get_user_model().objects.select_for_update().get(pk=request.user.pk)
             if VideoVisualizationExport.objects.filter(owner=request.user, status__in=["queued", "running"]).count() >= 2:
@@ -75,8 +79,10 @@ class VideoVisualizationCreate(VisualizationView):
         try:
             directory = export_directory(job.id)
             directory.mkdir(parents=True, exist_ok=True)
-            (directory / "snapshot.json").write_text(json.dumps(snapshot, ensure_ascii=False, allow_nan=False), encoding="utf-8")
-            render_visualization_export.apply_async(args=[job.id.hex], task_id=f"visualization-{job.id.hex}")
+            if snapshot is not None:
+                (directory / "snapshot.json").write_text(json.dumps(snapshot, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+            task = prepare_visualization_export if prepare else render_visualization_export
+            task.apply_async(args=[job.id.hex], task_id=f"visualization-{job.id.hex}")
         except Exception:
             logger.exception("Could not queue visualization export %s", job.id)
             job.status = "error"

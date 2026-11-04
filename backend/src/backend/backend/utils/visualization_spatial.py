@@ -31,13 +31,13 @@ def spatial_sources(video):
                                    type__in=["face_clustering", "place_clustering"]).prefetch_related("results")
     for run in runs:
         clusters = list(ClusterTimelineItem.objects.filter(plugin_run=run, video=video).order_by("name", "id"))
-        if not clusters:
-            continue
         results = list(run.results.all())
         face = run.type == "face_clustering"
         result_types = {result.type for result in results}
         geometry = (face and PluginRunResult.TYPE_IMAGE_EMBEDDINGS in result_types
                     and bool({PluginRunResult.TYPE_BBOXES, PluginRunResult.TYPE_BBOXES_UPSTREAM} & result_types))
+        if not clusters and not geometry:
+            continue
         sources.append({
             "id": f"clusters:{run.id.hex}", "name": "Face clusters" if face else "Place clusters",
             "kind": "face_clusters" if face else "place_clusters", "run_id": run.id.hex,
@@ -60,6 +60,8 @@ def spatial_sources(video):
 def normalize_spatial_options(layer, source, max_clusters=12):
     result = {}
     clusters = source.get("clusters", [])
+    if "clusters" in source and not clusters:
+        result["cluster_ids"] = []
     if clusters:
         allowed = {entry["id"] for entry in clusters}
         selected = layer.get("cluster_ids", [entry["id"] for entry in clusters])

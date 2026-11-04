@@ -76,7 +76,9 @@ class VisualizationApiTests(TestCase):
         response = self.client.get("/video/visualization/sources", {"video_id": self.video.id.hex, "simple": "1"})
         data = response.json()
         self.assertEqual(data["video"]["name"], "Demo")
-        self.assertEqual(data["plugins"], [{"id": "transcript", "name": "Speech transcript", "description": "", "has_boxes": False}])
+        self.assertIn({"id": "transcript", "name": "Speech transcript", "description": "", "has_boxes": False, "needs_analysis": False}, data["plugins"])
+        pose = next(choice for choice in data["plugins"] if choice["id"] == "body_pose")
+        self.assertTrue(pose["needs_analysis"])
         self.assertNotIn("sources", data)
 
     @patch("backend.views.video_visualization.render_visualization_export.apply_async")

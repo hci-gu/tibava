@@ -6,6 +6,30 @@ import math
 from backend.utils.visualization_spatial import normalize_spatial_options
 
 
+AUTOMATIC_OVERLAYS = {
+    "face_clustering": "Face boxes and facial landmarks.",
+    "body_pose": "Person bounding boxes and body skeletons.",
+    "deepface_emotion": "Face boxes with expression scores.",
+    "active_speaker_detection": "Face boxes showing who is speaking.",
+    "ocr_video_detector_onnx": "Text bounding boxes.",
+}
+
+
+def visualization_choices(sources):
+    from backend.plugin_manager import PluginManager
+    from backend.utils.batch_plugin_catalog import BATCH_PLUGIN_CATALOG
+
+    choices = {choice["id"]: choice for choice in plugin_choices(sources)}
+    catalog = {entry["plugin"]: entry for group in BATCH_PLUGIN_CATALOG for entry in group["children"]}
+    for key, description in AUTOMATIC_OVERLAYS.items():
+        if key not in PluginManager().plugins():
+            continue
+        choice = choices.setdefault(key, {"id": key, "name": catalog[key]["name"], "has_boxes": False, "sources": []})
+        choice["needs_analysis"] = not choice["has_boxes"]
+        choice["description"] = description + (" Analysis will run automatically when you preview or export." if choice["needs_analysis"] else "")
+    return sorted(choices.values(), key=lambda choice: choice["name"].casefold())
+
+
 def spatial_priority(source):
     modes = source.get("modes", [])
     if any(mode != "cluster_cards" for mode in modes):
@@ -87,12 +111,12 @@ def plugin_choices(sources):
     return sorted(choices, key=lambda choice: choice["name"].casefold())
 
 
-def plugin_configuration(video, selected, sources):
+def plugin_configuration(video, selected, sources, allow_pending=False):
     if not isinstance(selected, list) or not 1 <= len(selected) <= 6 or any(not isinstance(key, str) for key in selected):
         raise ValueError("Choose between one and six plugins.")
     if len(set(selected)) != len(selected):
         raise ValueError("A plugin is selected twice.")
-    choices = {choice["id"]: choice for choice in plugin_choices(sources)}
+    choices = {choice["id"]: choice for choice in (visualization_choices(sources) if allow_pending else plugin_choices(sources))}
     if any(key not in choices for key in selected):
         raise ValueError("Some selected plugins no longer have results for this video. Refresh and select again.")
     duration = float(video.duration or 0)
@@ -103,6 +127,8 @@ def plugin_configuration(video, selected, sources):
     for key in selected:
         choice = choices[key]
         entries = choice["sources"]
+        if not entries and allow_pending:
+            continue
         if entries[0].get("modes"):
             for source in entries:
                 mode = "face_boxes" if "face_boxes" in source["modes"] else source["modes"][0]
