@@ -6,6 +6,34 @@ import math
 from backend.utils.visualization_spatial import normalize_spatial_options
 
 
+def spatial_priority(source):
+    modes = source.get("modes", [])
+    if any(mode != "cluster_cards" for mode in modes):
+        return 2
+    return 1 if modes else 0
+
+
+def overlay_description(key, sources):
+    modes = {mode for source in sources for mode in source.get("modes", [])}
+    if "face_boxes" in modes:
+        return "Face boxes and facial landmarks." if any(source.get("landmarks_available") for source in sources) else "Face bounding boxes."
+    for mode, text in {
+        "body_pose": "Person bounding boxes and body skeletons.",
+        "face_expressions": "Face boxes with expression scores.",
+        "speaker_tracks": "Face boxes showing who is speaking.",
+        "ocr_boxes": "Text bounding boxes.",
+    }.items():
+        if mode in modes:
+            return text
+    if key == "face_clustering":
+        return "Face cards only. Run Face clustering again to add bounding boxes."
+    if key == "deepface_emotion":
+        return "Scores only. Run Face emotion again to add face boxes."
+    if key == "ocr_video_detector_onnx":
+        return "Text labels only. Run OCR again to add text boxes."
+    return ""
+
+
 def plugin_choices(sources):
     # Import locally: the catalog also imports plugin registration code.
     from backend.utils.batch_plugin_catalog import BATCH_PLUGIN_CATALOG
@@ -29,6 +57,12 @@ def plugin_choices(sources):
         groups[key].append(source)
     choices = []
     for key, entries in groups.items():
+        latest_date = max((source.get("date") or "" for source in entries), default="")
+        # Prefer saved geometry before choosing a run. A newer score-only or
+        # cards-only run must not hide boxes that are already available.
+        best_spatial = max(map(spatial_priority, entries))
+        if best_spatial:
+            entries = [source for source in entries if spatial_priority(source) == best_spatial]
         dated = [source for source in entries if source.get("run_id")]
         if dated:
             newest = max(dated, key=lambda source: (source.get("date") or "", source["run_id"]))["run_id"]
@@ -45,7 +79,11 @@ def plugin_choices(sources):
         name = catalog.get(key, {}).get("name") or {
             "transcript": "Speech transcript", "annotations": "Annotations",
         }.get(key, key.replace("_", " ").capitalize())
-        choices.append({"id": key, "name": name, "sources": sorted(entries, key=lambda source: source["id"])})
+        description = overlay_description(key, entries)
+        if best_spatial and max((source.get("date") or "" for source in entries), default="") < latest_date:
+            description += " Uses the most recent analysis with saved overlays."
+        choices.append({"id": key, "name": name, "description": description,
+                        "has_boxes": best_spatial == 2, "sources": sorted(entries, key=lambda source: source["id"])})
     return sorted(choices, key=lambda choice: choice["name"].casefold())
 
 
@@ -70,6 +108,7 @@ def plugin_configuration(video, selected, sources):
                 mode = "face_boxes" if "face_boxes" in source["modes"] else source["modes"][0]
                 layer = {"source_id": source["id"], "label": choice["name"][:80], "mode": mode, "color": "#FFFFFF"}
                 layer.update(normalize_spatial_options({**layer, "show_legend": mode == "cluster_cards",
+                                                       "show_landmarks": mode == "face_boxes" and bool(source.get("landmarks_available")),
                                                        "min_confidence": 0, "smooth": False}, source, max_clusters=None))
                 layers.append(layer)
         else:

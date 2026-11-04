@@ -45,7 +45,7 @@ class VideoVisualizationSources(VisualizationView):
         sources = available_sources(video)
         if request.GET.get("simple") == "1":
             return JsonResponse({"status": "ok", "video": {"id": video.id.hex, "name": video.name, "duration": video.duration},
-                                 "plugins": [{"id": choice["id"], "name": choice["name"]} for choice in plugin_choices(sources)],
+                                 "plugins": [{key: choice[key] for key in ("id", "name", "description", "has_boxes")} for choice in plugin_choices(sources)],
                                  "jobs": [job.to_dict() for job in jobs]})
         return JsonResponse({"status": "ok", "sources": sources,
                              "jobs": [job.to_dict() for job in jobs]})

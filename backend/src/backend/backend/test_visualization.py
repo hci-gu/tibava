@@ -76,7 +76,7 @@ class VisualizationApiTests(TestCase):
         response = self.client.get("/video/visualization/sources", {"video_id": self.video.id.hex, "simple": "1"})
         data = response.json()
         self.assertEqual(data["video"]["name"], "Demo")
-        self.assertEqual(data["plugins"], [{"id": "transcript", "name": "Speech transcript"}])
+        self.assertEqual(data["plugins"], [{"id": "transcript", "name": "Speech transcript", "description": "", "has_boxes": False}])
         self.assertNotIn("sources", data)
 
     @patch("backend.views.video_visualization.render_visualization_export.apply_async")
@@ -138,6 +138,38 @@ class VisualizationApiTests(TestCase):
         self.assertEqual(len(layer["cluster_ids"]), 20)
         self.assertFalse(layer["smooth"])
         self.assertFalse(layer["show_legend"])
+
+    def test_newer_cards_and_scores_do_not_hide_existing_face_boxes(self):
+        boxes = {"id": "clusters:boxes", "plugin": "face_clustering", "name": "Faces", "kind": "face_clusters",
+                 "run_id": "boxes", "date": "2026-10-01", "modes": ["cluster_cards", "face_boxes"],
+                 "landmarks_available": True, "clusters": [{"id": "person", "name": "Edited name"}]}
+        cards = {**boxes, "id": "clusters:cards", "run_id": "cards", "date": "2026-10-02", "modes": ["cluster_cards"]}
+        score = {"id": "result:score", "plugin": "face_clustering", "name": "Faces", "kind": "scalar", "run_id": "score", "date": "2026-10-03"}
+        choices = plugin_choices([boxes, cards, score])
+        self.assertEqual(choices[0]["sources"], [boxes])
+        self.assertTrue(choices[0]["has_boxes"])
+        self.assertIn("saved overlays", choices[0]["description"])
+        layer = plugin_configuration(self.video, ["face_clustering"], [boxes, cards, score])["layers"][0]
+        self.assertTrue(layer["show_boxes"])
+        self.assertTrue(layer["show_landmarks"])
+        self.assertEqual(layer["cluster_ids"], ["person"])
+
+    def test_pose_and_speaker_choices_keep_spatial_overlays_enabled(self):
+        for plugin, mode in [("body_pose", "body_pose"), ("active_speaker_detection", "speaker_tracks"), ("deepface_emotion", "face_expressions")]:
+            with self.subTest(plugin=plugin):
+                spatial = {"id": "spatial:old", "plugin": plugin, "name": mode, "kind": mode, "modes": [mode], "run_id": "old", "date": "2026-01-01"}
+                scalar = {"id": "result:new", "plugin": plugin, "name": mode, "kind": "scalar", "run_id": "new", "date": "2026-02-01"}
+                layer = plugin_configuration(self.video, [plugin], [spatial, scalar])["layers"][0]
+                self.assertEqual(layer["mode"], mode)
+                self.assertTrue(layer["show_boxes"])
+                self.assertTrue(layer["show_skeleton"])
+
+    def test_card_only_runs_explain_that_face_boxes_need_new_analysis(self):
+        source = {"id": "clusters:old", "plugin": "face_clustering", "name": "Faces", "kind": "face_clusters",
+                  "modes": ["cluster_cards"], "run_id": "old", "date": "2026", "clusters": [{"id": "person", "name": "Face"}]}
+        choice = plugin_choices([source])[0]
+        self.assertFalse(choice["has_boxes"])
+        self.assertIn("Run Face clustering again", choice["description"])
 
     def test_score_summary_respects_sample_gaps_and_selects_strongest_classes(self):
         layers = [{"label": f"Scale / Class {index}", "intervals": [[0, 1, str(index)], [2, 3, str(4 - index)]]} for index in range(5)]

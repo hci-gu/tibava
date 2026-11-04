@@ -5,8 +5,12 @@ plugins, then press **Preview** or **Export MP4**. The same Visualize button is
 available in the analysis editor. Both actions render the **entire video**, with
 original audio. There are no timeline, shot, range, cluster or styling controls.
 
-Choose up to six plugins per video. The backend selects the latest available
-completed run for each plugin, uses spatial overlays when available, and combines
+Choose up to six plugins per video. The backend prefers completed runs with
+saved spatial geometry, then selects the latest compatible run for each plugin.
+A newer score-only or cards-only run cannot hide existing boxes. The selector
+describes the available overlay and explains when a plugin needs rerunning to
+produce geometry. Face landmarks are enabled automatically when available;
+body-pose output includes person boxes and skeletons. The backend combines
 scalar classes into one panel per plugin. Multi-class panels show the three
 strongest values per output group at each timestamp; single metrics show their
 value. Missing samples remain gaps. Transcript output appears as captions.

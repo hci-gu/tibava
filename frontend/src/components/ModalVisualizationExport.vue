@@ -20,14 +20,20 @@
           <h2 class="text-subtitle-1 font-weight-medium">Choose plugins</h2>
           <p class="text-body-2 text--secondary mb-2">Use the available analysis results to visualize the whole video.</p>
           <div v-if="plugins.length" class="visualization-plugins">
-            <v-checkbox v-for="plugin in plugins" :key="plugin.id" v-model="selectedPlugins"
-              :value="plugin.id" :label="plugin.name" hide-details class="mt-0 pa-3 visualization-plugin"
-              :disabled="!!submitting || (selectedPlugins.length >= 6 && !selectedPlugins.includes(plugin.id))" />
+            <div v-for="plugin in plugins" :key="plugin.id" class="pa-3 visualization-plugin">
+              <v-checkbox v-model="selectedPlugins" :value="plugin.id" :label="plugin.name" hide-details class="mt-0"
+                :disabled="!!submitting || (selectedPlugins.length >= 6 && !selectedPlugins.includes(plugin.id))" />
+              <p v-if="plugin.description" class="text-caption mt-2 mb-0">{{ plugin.description }}</p>
+            </div>
           </div>
           <v-alert v-else type="info" outlined>
             This video has no results to visualize yet. Run analysis plugins first, then return here.
           </v-alert>
           <p v-if="plugins.length" class="text-caption text--secondary mt-2">{{ selectedPlugins.length }} selected · combine up to 6 plugins</p>
+          <p v-if="missingOverlays.length" class="text-body-2 mt-3">
+            To generate missing overlays, select this video on the Videos page and use <strong>Run Plugin</strong>:
+            {{ missingOverlays.join('; ') }}. Then reopen Visualize.
+          </p>
           <div class="d-flex flex-wrap mt-5 mb-4" style="gap: 12px">
             <v-btn large outlined :disabled="!canSubmit" :loading="submitting === 'preview'" @click="createExport(true)">
               <v-icon left>mdi-play-circle-outline</v-icon>Preview
@@ -99,6 +105,12 @@ export default {
     activeJobs() { return this.jobs.filter(this.isActive); },
     finishedJobs() { return this.jobs.filter(job => job.status === "complete"); },
     failedJobs() { return this.jobs.filter(job => job.status === "error").slice(0, 1); },
+    missingOverlays() {
+      const missing = [];
+      if (!this.plugins.some(plugin => plugin.id === "face_clustering" && plugin.has_boxes)) missing.push("Face clustering for face boxes");
+      if (!this.plugins.some(plugin => plugin.id === "body_pose" && plugin.has_boxes)) missing.push("Body pose and people for skeletons");
+      return missing;
+    },
     canSubmit() { return !this.loading && !this.loadFailed && !this.submitting && this.selectedPlugins.length > 0 && this.activeJobs.length < 2; },
   },
   watch: {
