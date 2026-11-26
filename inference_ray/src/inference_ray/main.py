@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from ray import serve
 from typing import Dict
@@ -12,12 +13,28 @@ class Deployment:
     def __init__(self, plugin: AnalyserPlugin, data_manager: DataManager) -> None:
         self.plugin = plugin
         self.data_manager = data_manager
+        self._inference_lock = asyncio.Lock()
         preload = getattr(self.plugin, "preload", None)
         if preload is not None:
             preload()
 
     async def __call__(self, request) -> Dict[str, str]:
         data = await request.json()
+        # Blocking model/decoder work must not starve Ray's health checks and
+        # autoscaling metrics. Keep one inference at a time per model replica.
+        async with self._inference_lock:
+            task = asyncio.create_task(asyncio.to_thread(self._run_inference, data))
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                # Cancelling an HTTP request cannot stop its worker thread.
+                # Retain the lock until it finishes before reusing the model.
+                try:
+                    await task
+                finally:
+                    raise
+
+    def _run_inference(self, data) -> Dict[str, str]:
         inputs = data.get("inputs")
         parameters = data.get("parameters")
         logging.info("###############")

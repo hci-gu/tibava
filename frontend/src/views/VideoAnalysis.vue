@@ -138,9 +138,6 @@
         </v-col>
       </v-row>
       <ModalTimelineSegmentAnnotate :show.sync="annotationDialog.show" />
-      <ModalTerms v-model="termsDialog.show" :videoId="$route.params.id">
-        <template v-slot:activator="{ on, attrs }"><p></p> </template>
-      </ModalTerms>
     </v-container>
   </v-main>
 </template>
@@ -156,7 +153,6 @@ import ShotsOverview from "@/components/ShotsOverview.vue";
 import WordcloudCard from "@/components/WordcloudCard.vue";
 import VisualizationMenu from "@/components/VisualizationMenu.vue";
 import PersonGraph from "../components/PersonGraph.vue";
-import ModalTerms from "../components/ModalTerms.vue";
 
 import * as Keyboard from "../plugins/keyboard.js";
 // import store from "../store/index.js";
@@ -192,9 +188,6 @@ export default {
       annotationsLUT: {},
       //
       annotationDialog: {
-        show: false,
-      },
-      termsDialog: {
         show: false,
       },
       isLoading: true,
@@ -366,9 +359,6 @@ export default {
         addResults: addResults,
       });
 
-      if (this.playerStore.video.terms_accepted == false) {
-        this.termsDialog.show = true;
-      }
     },
     async fetchPlugin() {
       await this.pluginRunStore.fetchForVideo({
@@ -479,8 +469,6 @@ export default {
   },
   async created() {
     // fetch the data when the view is created and the data is
-    this.videoStore.pushSelected(this.$route.params.id);
-    console.log(this.videoStore.videoSelected);
     await this.fetchData({ addResults: true });
     this.isLoading = false;
   },
@@ -496,11 +484,14 @@ export default {
     VisualizationMenu,
     PersonGraph,
     ClusterTimelineItemOverview,
-    ModalTerms,
   },
 
+  beforeDestroy() {
+    clearInterval(this.fetchPluginTimer);
+  },
   watch: {
     pluginInProgress(newState) {
+      clearInterval(this.fetchPluginTimer);
       if (newState) {
         this.fetchPluginTimer = setInterval(
           function () {

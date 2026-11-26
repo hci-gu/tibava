@@ -6,6 +6,18 @@ from pathlib import Path
 MARKER = "# TIBAVA_PERSISTENT_RUNTIME_ENV_CACHE"
 
 
+def patch_uv_installer(path: Path) -> None:
+    """Keep inherited UV_PYTHON/VIRTUAL_ENV from redirecting Ray's installs."""
+    source = path.read_text(encoding="utf-8")
+    needle = '            "install",\n            "-r",\n            requirements_file,\n'
+    replacement = '            "install",\n            "--python",\n            python,\n            "-r",\n            requirements_file,\n'
+    if replacement in source:
+        return
+    if source.count(needle) != 1:
+        raise RuntimeError(f"Could not locate Ray uv install command in {path}")
+    path.write_text(source.replace(needle, replacement), encoding="utf-8")
+
+
 def patch_plugin(path: Path, resource_attribute: str) -> None:
     source = path.read_text(encoding="utf-8")
     if MARKER in source:
@@ -29,6 +41,7 @@ def patch_plugin(path: Path, resource_attribute: str) -> None:
 def main() -> None:
     site_packages = Path(sys.prefix) / "lib" / "python3.12" / "site-packages"
     runtime_env = site_packages / "ray" / "_private" / "runtime_env"
+    patch_uv_installer(runtime_env / "uv.py")
     patch_plugin(runtime_env / "pip.py", "_pip_resources_dir")
     patch_plugin(runtime_env / "uv.py", "_uv_resource_dir")
 

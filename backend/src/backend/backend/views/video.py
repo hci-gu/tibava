@@ -46,7 +46,6 @@ class VideoUpload(View):
                     owner=request.user,
                     title=request.POST.get("title"),
                     max_size=request.user.max_video_size,
-                    terms_accepted=True,
                 )
 
                 if ingest_result["status"] != "ok":

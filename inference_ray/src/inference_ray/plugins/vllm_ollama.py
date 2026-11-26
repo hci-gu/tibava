@@ -13,6 +13,7 @@ default_config = {
     "host": "localhost",
     "port": 6379,
     "ollama_url": "http://ollama:11434",
+    "model": "gemma4",
 }
 
 parameters = {"query_term": ""}
@@ -49,7 +50,7 @@ class VLLMOllama(
         callbacks: Callable = None,
     ) -> Dict[str, Data]:
 
-        from ollama import Client
+        from ollama import Client, ResponseError
         import base64
         import imageio.v3 as iio
 
@@ -58,10 +59,16 @@ class VLLMOllama(
             return base64.b64encode(jpg_bytes).decode("utf-8")
 
         if self.ollama_client is None:
-            self.ollama_client = Client(
+            client = Client(
                 host=self.config.get("ollama_url", "http://ollama:11434")
             )
-            self.ollama_client.pull("gemma4")
+            try:
+                client.show(self.config["model"])
+            except ResponseError as exc:
+                if exc.status_code != 404:
+                    raise
+                client.pull(self.config["model"])
+            self.ollama_client = client
 
         query_term = parameters["query_term"]
         with (
@@ -87,7 +94,7 @@ class VLLMOllama(
                         "images": [encode_image(frame.get("frame"))],
                     }
                     result = self.ollama_client.chat(
-                        model="gemma4",
+                        model=self.config["model"],
                         messages=[message],
                     )
                     content = result["message"]["content"]

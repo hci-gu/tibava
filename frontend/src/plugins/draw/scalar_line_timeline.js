@@ -76,6 +76,7 @@ export class ScalarLineTimeline extends Timeline {
     });
 
     this.pRenderer.render(path, rt);
+    path.destroy();
     return sprite;
   }
 

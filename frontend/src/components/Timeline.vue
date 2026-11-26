@@ -296,11 +296,6 @@ export default {
       //disable event loop if not loaded
       enabled: false,
 
-      app: null,
-      timelineObjects: [],
-      timeScaleObjects: [],
-      timeBarsObjects: [],
-
       timelineHierarchy: [],
 
       containerWidth: 100,
@@ -350,7 +345,41 @@ export default {
       timelineSegments: [],
     };
   },
+  created() {
+    // PIXI owns this mutable scene graph. Vue must not observe its textures,
+    // transforms and child arrays on every frame.
+    this.app = null;
+    this.timelineObjects = [];
+    this.timeScaleObjects = [];
+    this.timeBarsObjects = [];
+    this.renderFrame = null;
+  },
+  beforeDestroy() {
+    this.enabled = false;
+    cancelAnimationFrame(this.renderFrame);
+    if (this.resizeObserver) this.resizeObserver.disconnect();
+    if (this.timeScalesContainer) {
+      this.app.stage.removeChild(this.timeScalesContainer);
+      this.timeScalesContainer.destroy({ children: true });
+    }
+    if (this.app) this.app.destroy(false, { children: true, texture: true, baseTexture: true });
+    this.app = null;
+    this.timelineObjects = [];
+    this.timeScaleObjects = [];
+    this.timeBarsObjects = [];
+  },
   methods: {
+    requestRender() {
+      if (!this.enabled || !this.app || this.renderFrame !== null) return;
+      this.renderFrame = requestAnimationFrame(() => {
+        try {
+          this.updateScene();
+          this.app.render();
+        } finally {
+          this.renderFrame = null;
+        }
+      });
+    },
     startDragging(event, x, time) {
       this.dragSelection.x = x;
       this.dragSelection.start = time;
@@ -463,10 +492,12 @@ export default {
       this.drawScale();
       this.drawTimeBar();
       this.markTimelineQueueDrawn();
+      this.requestRender();
     },
     drawTimeBar() {
       if (this.timeBarsContainer) {
         this.app.stage.removeChild(this.timeBarsContainer);
+        this.timeBarsContainer.destroy({ children: true, texture: true, baseTexture: true });
       }
 
       this.timeBarsContainer = new PIXI.Container();
@@ -494,6 +525,8 @@ export default {
     drawScale() {
       if (this.timeScalesContainer) {
         this.app.stage.removeChild(this.timeScalesContainer);
+        // BitmapText uses the shared font atlas; keep its textures alive.
+        this.timeScalesContainer.destroy({ children: true });
       }
 
       this.timeScalesContainer = new PIXI.Container();
@@ -540,6 +573,7 @@ export default {
 
       if (this.timelinesContainer) {
         this.app.stage.removeChild(this.timelinesContainer);
+        this.timelinesContainer.destroy({ children: true, texture: true, baseTexture: true });
       }
       this.timelinesContainer = nextTimelinesContainer;
       this.timelineObjects = nextTimelineObjects;
@@ -988,6 +1022,12 @@ export default {
     time() {
       return this.playerStore.currentTime;
     },
+    selectedRangeStart() {
+      return this.timelineStore.timelineSelectedTimeRange.start;
+    },
+    selectedRangeEnd() {
+      return this.timelineStore.timelineSelectedTimeRange.end;
+    },
     ...mapStores(
       useTimelineStore,
       usePlayerStore,
@@ -996,6 +1036,14 @@ export default {
     ),
   },
   watch: {
+    time: "requestRender",
+    startTime: "requestRender",
+    endTime: "requestRender",
+    selectedRangeStart: "requestRender",
+    selectedRangeEnd: "requestRender",
+    timelinesAdded: "requestRender",
+    timelinesChanged: "requestRender",
+    timelinesDeleted: "requestRender",
     isLoading(newValue) {
       if (newValue === false) {
         this.enabled = true;
@@ -1031,6 +1079,7 @@ export default {
     selectedTimelineSegments(newSelection, oldSelection) {
       this.removeSegmentSelection(oldSelection);
       this.addSegmentSelection(newSelection);
+      this.requestRender();
     },
   },
   mounted() {
@@ -1041,7 +1090,7 @@ export default {
       // antialias: true,
       backgroundAlpha: 0.0,
       view: this.$refs.canvas,
-      resizeTo: this.$refs.canvas,
+      autoStart: false,
     });
 
     this.$refs.canvas.addEventListener("contextmenu", (e) => {
@@ -1051,21 +1100,16 @@ export default {
     // generate bitmapfont
     generateFont();
 
-    this.app.ticker.add(() => {
+    this.updateScene = () => {
       if (!this.enabled) {
         return;
       }
-      // TODO improve this part
       if ("container" in this.$refs && this.$refs.container) {
-        if (this.$refs.container.clientWidth != this.containerWidth) {
+        if (this.$refs.container.clientWidth != this.containerWidth ||
+            this.computedHeight != this.containerHeight) {
           this.containerWidth = this.$refs.container.clientWidth;
-          this.draw();
-        }
-        if (this.computedHeight != this.containerHeight) {
           this.containerHeight = this.computedHeight;
-          this.$refs.container.style.height = this.computedHeight;
-          this.$refs.canvas.height = this.computedHeight;
-          this.app.resize();
+          this.app.renderer.resize(this.containerWidth, this.containerHeight);
           this.draw();
         }
       }
@@ -1084,6 +1128,7 @@ export default {
         const timelineObject = this.getTimeline(id);
         if (timelineObject) {
           this.timelinesContainer.removeChild(timelineObject);
+          timelineObject.destroy({ children: true, texture: true, baseTexture: true });
           const index = this.timelineObjects.indexOf(timelineObject);
           if (index > -1) {
             this.timelineObjects.splice(index, 1);
@@ -1129,6 +1174,7 @@ export default {
         }
         if (timelineObject) {
           this.timelinesContainer.removeChild(timelineObject);
+          timelineObject.destroy({ children: true, texture: true, baseTexture: true });
           const index = this.timelineObjects.indexOf(timelineObject);
           if (index > -1) {
             this.timelineObjects.splice(index, 1);
@@ -1216,7 +1262,9 @@ export default {
           e.selectedRangeEnd = end;
         }
       });
-    });
+    };
+    this.resizeObserver = new ResizeObserver(() => this.requestRender());
+    this.resizeObserver.observe(this.$refs.container);
     if (!this.isLoading) {
       this.enabled = true;
       this.draw();

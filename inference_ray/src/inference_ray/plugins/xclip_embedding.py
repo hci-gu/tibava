@@ -1,4 +1,5 @@
 import os
+import math
 import numpy as np
 
 from inference_ray.plugin import AnalyserPlugin, AnalyserPluginManager
@@ -231,7 +232,7 @@ class XClipVideoEmbedding(
     AnalyserPlugin,
     config=default_config,
     parameters=img_embd_parameters,
-    version="0.1",
+    version="0.2",
     requires=img_embd_requires,
     provides=img_embd_provides,
 ):
@@ -289,11 +290,12 @@ class XClipVideoEmbedding(
                     ),
                     batch_size=parameters.get("batch_size"),
                 )
-                num_frames = (
+                num_batches = max(1, math.ceil(
                     video_decoder.duration() * video_decoder.fps()
-                ) // parameters.get("batch_size")
+                    / parameters.get("batch_size")
+                ))
                 for i, frame in enumerate(video_decoder):
-                    self.update_callbacks(callbacks, progress=i / num_frames)
+                    self.update_callbacks(callbacks, progress=min(0.99, i / num_batches))
                     imgs = frame.get("frame")
                     preprocessed_imgs = []
                     for img in imgs:
@@ -303,6 +305,12 @@ class XClipVideoEmbedding(
                             parameters.get("crop_size"),
                         )
                         preprocessed_imgs.append(img)
+                    # The ONNX model requires a full temporal window. Repeat the
+                    # final frame for short clips and the trailing partial batch.
+                    valid_frames = len(preprocessed_imgs)
+                    preprocessed_imgs.extend(
+                        [preprocessed_imgs[-1]] * (parameters["batch_size"] - valid_frames)
+                    )
                     preprocessed_imgs = np.expand_dims(np.stack(preprocessed_imgs), 0)
                     # imageio.imwrite(os.path.join(self.config.get("data_dir"), f"test_{i}.jpg"), img)
                     result = self.session.run(
@@ -316,8 +324,7 @@ class XClipVideoEmbedding(
                         ImageEmbedding(
                             embedding=image_features,
                             time=np.mean(frame.get("time")).item(),
-                            delta_time=parameters.get("batch_size")
-                            / parameters.get("fps"),
+                            delta_time=valid_frames / parameters.get("fps"),
                         )
                     )
 
@@ -325,8 +332,7 @@ class XClipVideoEmbedding(
                         VideoTemporalEmbedding(
                             embedding=video_features,
                             time=np.mean(frame.get("time")).item(),
-                            delta_time=parameters.get("batch_size")
-                            / parameters.get("fps"),
+                            delta_time=valid_frames / parameters.get("fps"),
                         )
                     )
 

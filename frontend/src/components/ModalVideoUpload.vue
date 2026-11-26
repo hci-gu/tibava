@@ -20,66 +20,33 @@
         <v-btn icon @click.native="dialog = false" absolute top right>
           <v-icon>mdi-close</v-icon>
         </v-btn>
-        <v-tabs v-model="tab" fixed-tabs>
-          <v-tabs-slider></v-tabs-slider>
-
-          <v-tab> {{ $t("modal.video.upload.tab_legal") }} </v-tab>
-          <v-tab :disabled="!checkbox">
-            {{ $t("modal.video.upload.tab_upload") }}
-          </v-tab>
-        </v-tabs>
       </v-card-title>
       <v-card-text style="overflow-y: scroll">
-        <v-tabs-items v-model="tab">
-          <v-tab-item class="scroll">
-            <h1 class="mt-2">{{ $t("terms.title") }}</h1>
-            <p v-html="$t('terms.content')"></p>
-            <v-form class="terms-input">
-              <v-checkbox
-                v-model="checkbox"
-                label="Do you agree with the terms of services?"
-                required
-              >
-              </v-checkbox>
-            </v-form>
-          </v-tab-item>
-          <v-tab-item>
-            <v-form>
-              <v-text-field
-                v-model="video.title"
-                :counter="120"
-                label="Video title"
-                required
-              ></v-text-field>
-              <v-file-input
-                v-model="video.file"
-                :rules="[validateFile]"
-                label="Select a video file [mp4]"
-                filled
-                prepend-icon="mdi-movie-filter"
-              ></v-file-input>
+        <v-form>
+          <v-text-field
+            v-model="video.title"
+            :counter="120"
+            label="Video title"
+            required
+          ></v-text-field>
+          <v-file-input
+            v-model="video.file"
+            :rules="[validateFile]"
+            label="Select a video file [mp4]"
+            filled
+            prepend-icon="mdi-movie-filter"
+          ></v-file-input>
 
-              <v-progress-linear
-                v-if="isUploading"
-                :value="uploadingProgress"
-                class="mb-2"
-              ></v-progress-linear>
-            </v-form>
-          </v-tab-item>
-        </v-tabs-items>
+          <v-progress-linear
+            v-if="isUploading"
+            :value="uploadingProgress"
+            class="mb-2"
+          ></v-progress-linear>
+        </v-form>
       </v-card-text>
       <v-spacer></v-spacer>
       <v-card-actions class="pt-0">
         <v-btn
-          v-if="tab == 0"
-          class="mr-4"
-          :disabled="!checkbox"
-          @click="tab++"
-        >
-          {{ $t("modal.video.upload.continue") }}
-        </v-btn>
-        <v-btn
-          v-if="tab == 1"
           class="mr-4"
           :disabled="disabled"
           @click="upload_video"
@@ -121,10 +88,8 @@ export default {
         },
       ],
       selected_analysers: ["shotdetection"],
-      checkbox: false,
       dialog: false,
       file_valid: false,
-      tab: null,
     };
   },
   computed: {
@@ -135,7 +100,7 @@ export default {
       return this.videoStore.totalVideos === null || this.userStore.allowance > this.videoStore.totalVideos;
     },
     disabled() {
-      return !this.checkbox || !this.file_valid || this.uploadingProgress != 0;
+      return !this.file_valid || this.uploadingProgress != 0;
     },
     isUploading() {
       return this.videoUploadStore.isUploading;
@@ -203,14 +168,3 @@ export default {
   },
 };
 </script>
-
-<style scope>
-.scroll {
-  overflow-y: scroll;
-}
-
-.terms-input {
-  margin-bottom: 10px;
-  margin-left: 10px;
-}
-</style>

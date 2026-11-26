@@ -19,6 +19,8 @@ services:
       PIP_CACHE_DIR: /root/.cache/pip
       TORCH_HOME: /root/.cache/torch
       RAY_DASHBOARD_ADDRESS: http://localhost:52365
+      TIBAVA_OLLAMA_URL: ${TIBAVA_OLLAMA_URL:-}
+      TIBAVA_OLLAMA_MODEL: ${TIBAVA_OLLAMA_MODEL:-}
       RAY_RUNTIME_ENV_PIP_CACHE_SIZE_GB: "40"
       RAY_RUNTIME_ENV_UV_CACHE_SIZE_GB: "40"
       UV_PYTHON_DOWNLOADS: never
@@ -152,6 +154,11 @@ services:
   postgres:
     image: postgres:14.17
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     volumes:
       - ./data/db/:/var/lib/postgresql/data
     environment:
@@ -228,7 +235,8 @@ services:
         target: /root/.cache
 
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
 
     working_dir: /app/backend/src/backend/
     environment:
@@ -297,9 +305,12 @@ services:
     command: uv run --locked --package backend python3 backend/src/backend/manage.py runserver 0.0.0.0:8000
 
     depends_on:
-      - postgres
-      - memcached
-      - celery
+      postgres:
+        condition: service_healthy
+      memcached:
+        condition: service_started
+      celery:
+        condition: service_started
 
   frontend:
     image: frontend

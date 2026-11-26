@@ -17,6 +17,7 @@ PLUGIN_ORDER = [
     "audio_amp",
     "audio_rms",
     "audio_freq",
+    "audio_classification",
     "color_analysis",
     "color_brightness_analysis",
     "thumbnail",
@@ -39,7 +40,6 @@ PLUGIN_ORDER = [
     "audio_emotion",
     "audio_gender",
     "active_speaker_detection",
-    "audio_classification",
     "text_ner",
     "text_pos",
     "text_sentiment",
@@ -51,6 +51,12 @@ PLUGIN_ORDER = [
     "shot_scalar_annotation",
     "invert_scalar",
     "cluster_to_scalar",
+    "body_pose",
+    "movie_pattern_intensify",
+    "movie_pattern_opposition",
+    "movie_pattern_shot_reverse_shot",
+    "movie_pattern_frameshare",
+    "vllm_ollama",
 ]
 
 
@@ -76,7 +82,11 @@ class Command(BaseCommand):
         cluster_item = ClusterTimelineItem.objects.filter(video=video).first()
 
         values = {
-            "audio_classification": {"segment_type": "Speaker"},
+            "audio_classification": {
+                "shot_timeline_id": shot_timeline.id.hex if shot_timeline else None,
+                "top_k": 3,
+                "threshold": 0.5,
+            },
             "blip_vqa": {
                 "shot_timeline_id": shot_timeline.id.hex if shot_timeline else None,
                 "query_term": "Describe the scene",
@@ -109,7 +119,16 @@ class Command(BaseCommand):
                 "shot_timeline_id": shot_timeline.id.hex if shot_timeline else None
             },
             "x_clip": {"search_term": "person"},
+            "vllm_ollama": {
+                "shot_timeline_id": shot_timeline.id.hex if shot_timeline else None,
+                "query_term": "Describe the scene",
+            },
         }
+        for name in PLUGIN_ORDER:
+            if name.startswith("movie_pattern_"):
+                values[name] = {
+                    "shot_timeline_id": shot_timeline.id.hex if shot_timeline else None,
+                }
         if scalar_timeline:
             scalar_id = scalar_timeline.id.hex
             values.update(
@@ -117,7 +136,7 @@ class Command(BaseCommand):
                     "aggregate_scalar": {"timeline_ids": [scalar_id]},
                     "invert_scalar": {"scalar_timeline_id": scalar_id},
                     "shot_scalar_annotation": {
-                        "shot_timeline_id": shot_timeline.id.hex,
+                        "shot_timeline_id": shot_timeline.id.hex if shot_timeline else None,
                         "scalar_timeline_id": scalar_id,
                     },
                 }
@@ -145,8 +164,11 @@ class Command(BaseCommand):
                 raise CommandError("No uploaded video is available")
 
         manager = PluginManager()
-        selected = options["plugins"] or PLUGIN_ORDER
-        unknown = sorted(set(selected) - manager._plugins.keys())
+        available = manager.plugins()
+        selected = options["plugins"] or [
+            name for name in PLUGIN_ORDER if name in available
+        ] + sorted(set(available) - set(PLUGIN_ORDER))
+        unknown = sorted(set(selected) - available.keys())
         if unknown:
             raise CommandError(f"Unknown plugins: {', '.join(unknown)}")
 
@@ -187,7 +209,7 @@ class Command(BaseCommand):
                         dry_run=False,
                     )
                     ok = bool(result.get("status"))
-                    error = None if ok else "plugin returned status=false"
+                    error = None if ok else result.get("type", "plugin returned status=false")
                 except Exception as exc:
                     ok = False
                     error = f"{type(exc).__name__}: {exc}"
@@ -200,6 +222,14 @@ class Command(BaseCommand):
                 }
                 results.append(entry)
                 self.stdout.write(json.dumps(entry, sort_keys=True))
+                self.stdout.flush()
+                if options["output"]:
+                    options["output"].parent.mkdir(parents=True, exist_ok=True)
+                    options["output"].write_text(json.dumps({
+                        "video_id": video.id.hex,
+                        "video_duration": video.duration,
+                        "plugins": results,
+                    }, indent=2, sort_keys=True), encoding="utf-8")
         finally:
             if not options["keep_results"]:
                 PluginRun.objects.filter(video=video).exclude(id__in=existing_runs).delete()

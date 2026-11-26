@@ -77,6 +77,7 @@ export class ColorTimeline extends Timeline {
     });
 
     this.pRenderer.render(colorRects, rt);
+    colorRects.destroy();
     return sprite;
   }
 

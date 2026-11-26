@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import sys
+import os
 from pathlib import Path
 
 import yaml
@@ -51,6 +52,10 @@ def main(source_path: Path, output_path: Path) -> None:
         config = yaml.safe_load(source)
 
     for application in config["applications"]:
+        if application["name"] == "vllm_ollama":
+            for key, variable in (("ollama_url", "TIBAVA_OLLAMA_URL"), ("model", "TIBAVA_OLLAMA_MODEL")):
+                if os.environ.get(variable):
+                    application.setdefault("args", {}).setdefault("params", {})[key] = os.environ[variable]
         app_runtime_env = application.get("runtime_env")
         if app_runtime_env:
             prepare_runtime_env(app_runtime_env)
@@ -69,7 +74,14 @@ def main(source_path: Path, output_path: Path) -> None:
 
             autoscaling = deployment.get("autoscaling_config")
             if autoscaling and autoscaling.get("min_replicas", 0) == 0:
-                autoscaling["downscale_delay_s"] = 5
+                # Do not retire a warm replica before it can report a new
+                # request. The old 5s delay was shorter than Ray's default
+                # 10s metrics interval, so stale idle metrics killed work.
+                autoscaling.setdefault("metrics_interval_s", 1)
+                autoscaling["downscale_delay_s"] = max(
+                    autoscaling.get("downscale_delay_s", 60),
+                    2 * autoscaling["metrics_interval_s"],
+                )
                 autoscaling["upscale_delay_s"] = 0
                 autoscaling["max_replicas"] = min(
                     autoscaling.get("max_replicas", 4),

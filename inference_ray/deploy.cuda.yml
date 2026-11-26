@@ -1117,6 +1117,7 @@ applications:
               - torch==2.11.0
               - transformers>=4.48.3
               - speechbrain==1.0.2
+              - torchaudio==2.11.0
               - setuptools<81
   - name: audio_gender
     route_prefix: /audio_gender
@@ -1142,6 +1143,7 @@ applications:
               - torch==2.11.0
               - transformers>=4.48.3
               - speechbrain==1.0.2
+              - torchaudio==2.11.0
               - setuptools<81
   - name: active_speaker_detection
     route_prefix: /active_speaker_detection
@@ -1194,10 +1196,11 @@ applications:
               - setuptools<82
               - transformers<=5.0.0
               - soundfile
-              - torch==2.6.0
-              - torchaudio==2.6.0
+              # Match the CUDA image: 2.6/cu124 cannot execute on Blackwell GPUs.
+              - torch==2.11.0
+              - torchaudio==2.11.0
+              - torchvision==0.26.0
               - timm==0.9.2
-              - --find-links https://download.pytorch.org/whl/cu124
   - name: text_ner
     route_prefix: /text_ner
     import_path: inference_ray.main:app_builder
@@ -1220,6 +1223,7 @@ applications:
             pip:
               - requests==2.28.2
               - stanza==1.9.2
+              - torch==2.11.0
   - name: text_pos
     route_prefix: /text_pos
     import_path: inference_ray.main:app_builder
@@ -1241,6 +1245,7 @@ applications:
           runtime_env:
             pip:
               - stanza==1.9.2
+              - torch==2.11.0
   - name: text_sentiment
     route_prefix: /text_sentiment
     import_path: inference_ray.main:app_builder
@@ -1271,6 +1276,7 @@ applications:
       pip:
         - transformers==4.54.1
         - accelerate>=1.9.0
+        - torch==2.11.0
         - torchvision==0.26.0
         - hqq
         - torchao
@@ -1352,4 +1358,4 @@ applications:
           # num_gpus: 0.1
           runtime_env:
             uv:
-              - ollama
+              - ollama==0.6.3

@@ -723,7 +723,7 @@ applications:
           # num_gpus: 0.1
           runtime_env:
             uv:
-              - ollama
+              - ollama==0.6.3
 
   - name: blip_image_embedding
     route_prefix: /blip_image_embedding

@@ -210,6 +210,7 @@ export class AnnotationTimeline extends Timeline {
 
 
     this.pRenderer.render(segmentRects, rt);
+    segmentRects.destroy();
     return sprite;
   }
 
@@ -252,6 +253,7 @@ export class AnnotationTimeline extends Timeline {
 
 
     this.pRenderer.render(segmentRects, rt);
+    segmentRects.destroy();
     return sprite;
   }
 
@@ -280,7 +282,7 @@ export class AnnotationTimeline extends Timeline {
   scaleContainer() {
     if (this.cSegments) {
       this.pTextsObjects.forEach((e) =>
-        e.destroy()
+        e.destroy({ children: true, texture: true, baseTexture: true })
       )
       this.pTextsObjects = []
       this.drawSegmentsAnnotationsTexts()
@@ -318,7 +320,7 @@ export class AnnotationTimeline extends Timeline {
   addSegmentSelection(segmentId) {
     this.pSegmentSelection.push(segmentId)
     const { selectionRects, selectionRectList } = this.drawSelections()
-    this.cSelectionRects.destroy();
+    this.cSelectionRects.destroy({ children: true });
     this.cSelectionRects = selectionRects
     this.pSelectionRectList = selectionRectList
     this.addChild(selectionRects)
@@ -329,7 +331,7 @@ export class AnnotationTimeline extends Timeline {
     );
     this.pSegmentSelection.splice(index, 1);
     const { selectionRects, selectionRectList } = this.drawSelections()
-    this.cSelectionRects.destroy();
+    this.cSelectionRects.destroy({ children: true });
     this.cSelectionRects = selectionRects
     this.pSelectionRectList = selectionRectList
     this.addChild(selectionRects)

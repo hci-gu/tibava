@@ -37,10 +37,10 @@ class AnalyserCacheWrapper:
 
     def __call__(self, plugin, inputs, parameters, data_manager, callbacks):
         cached = False
+        run_id = uuid.uuid4().hex[:4]
         if self.cache:
             plugins = {x["plugin"]: x for x in self.plugin.plugin_status()}
 
-            run_id = uuid.uuid4().hex[:4]
             if plugin not in plugins:
                 logging.error(
                     f"[AnalyserCacheWrapper] {run_id} plugin: {plugin} not found"
@@ -81,7 +81,7 @@ class AnalyserCacheWrapper:
                 results[output] = cached_data.get("data_id")
 
         if not cached:
-            logging.info(f"[AnalyserPluginManager] {run_id} plugin: {plugin_to_run}")
+            logging.info(f"[AnalyserPluginManager] {run_id} plugin: {plugin}")
             logging.info(
                 f"[AnalyserPluginManager] {run_id} data: {[{k: x.id} for k, x in inputs.items()]}"
             )

@@ -103,6 +103,7 @@ export class ScalarColorTimeline extends Timeline {
     });
 
     this.pRenderer.render(colorRects, rt);
+    colorRects.destroy();
     return sprite;
   }
 

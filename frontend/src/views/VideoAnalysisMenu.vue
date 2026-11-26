@@ -26,7 +26,7 @@ export default {
   },
   computed: {
     selectedVideos() {
-      return this.videoStore.videoSelected;
+      return this.$route.params.id ? [this.$route.params.id] : [];
     },
     ...mapStores(useUserStore, usePlayerStore, useErrorStore, useVideoStore),
   },
